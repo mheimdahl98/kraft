@@ -1,5 +1,5 @@
 import { openData } from "./data.mjs";
-import { keepOffline, useNewVersion } from "./offline.mjs";
+import { keepOffline, useNewVersion, watchForNewVersion } from "./offline.mjs";
 import { loadExercises } from "./exercises.mjs";
 import { dropEveryDraft, keepDrafts, updateDrafts } from "./drafts.mjs";
 import { loadPrograms } from "./programs.mjs";
@@ -66,6 +66,8 @@ function start(app) {
   new BroadcastChannel("kraft").onmessage = () => { dropEveryDraft(); location.reload(); }; // another opened copy restored a backup: this one is out of date
   watch(app);
   watchTimer(app);
+  // Only from the first screen of a tab: deeper in, you may be half-way through something, such as correcting a workout or picking a backup.
+  watchForNewVersion(() => Boolean(location.hash.includes("/") || app.sessions.live() || app.timers.run() || document.querySelector("dialog[open]")));
   if (sessionStorage.getItem("kraft-restored")) {
     sessionStorage.removeItem("kraft-restored");
     toTitle();

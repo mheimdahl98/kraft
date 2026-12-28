@@ -13,7 +13,7 @@ import { ordered } from "../moving.mjs";
 import { limit, numberRow, openWheels } from "../picker.mjs";
 import { clock, describe, longClock, minutes, newProgram, newWorkout, some } from "../programs.mjs";
 import { asPlan, bestOf, changeRest, correctSet, doneWords, endWork, fitRun, setTimes, isDone, isSettled, lastWords, loadKind, loadText, loadWords, moveRun, nextSet, pauseRun, restLeft, resumeRun,
-  runAt, setDifferent, setNumbers, setSetCount, skipRunRest, startRest, startRun, stopRun, ticked, tickSet, workOf } from "../sessions.mjs";
+  runAt, setDifferent, setNumbers, setSetCount, startRest, startRun, stopRun, ticked, tickSet, workOf } from "../sessions.mjs";
 import { allowSound, beep, keepAwake, whileShown } from "../signals.mjs";
 import { ask, chevron, choice, dayText, figure, h, heading, linked, notSaved, pictureOf, ring, settle, sheetOf, switchButton } from "../ui.mjs";
 import { category, clearSearch, exercises, newExercise, WITH } from "./exercises.mjs";
@@ -511,14 +511,14 @@ function exercise(app, entry, back, grown = false) {
       return keep(app, "Your change");
     };
   }
-  // One button. Only a pause makes it two. A set without a limit has nothing to pause: you say when it is done.
+  // One button. Only a pause during work makes it two. A set without a limit has nothing to pause: you say when it is done.
   function controls(now) {
     const { kind, paused, gone, side } = now;
     const make = (text, onclick, look = "") => button(text, `button ${look}`, text, onclick);
     if (isEndless(now)) return [make(entry.sides && side === 1 ? "Side done" : "Set done", act(endWork), "button-main")];
     if (!paused) return [make("Pause", act(pauseRun, true))];
     const early = kind === "work" && !(timed && gone < 1); // a hold of no second has nothing to log
-    return [...(early ? [make("Done early", act(endWork))] : kind === "rest" ? [make("Skip rest", act(skipRunRest))] : []),
+    return [...(early ? [make("Done early", act(endWork))] : []),
       make("Continue", act((live, now) => { if (live.run.paused) resumeRun(live, now); }), "button-main")];
   }
   async function stop() {

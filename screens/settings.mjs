@@ -2,6 +2,8 @@ import { openWheels, KINDS } from "../picker.mjs";
 import { agoText, countsOf, damagedIn, fileName, lastWorkout, lossOf, makeBackup, putBack, readBackup } from "../backup.mjs";
 import { dropEveryDraft } from "../drafts.mjs";
 import { runAt, stopRun } from "../sessions.mjs";
+import { findNewVersion, useNewVersion } from "../offline.mjs";
+import { VERSION } from "../version.mjs";
 import { ask, chevron, dayText, h, heading, notSaved, settingSwitch } from "../ui.mjs";
 
 const HERE = "#habit/settings";
@@ -28,7 +30,33 @@ export function settings(app, [first]) {
       settingSwitch("sounds", "Timer sounds", saved),
       settingSwitch("remind", "Remind me to back up", saved),
       proteinRow(saved)),
+    versionCard(),
   ];
+}
+
+function versionCard() {
+  const status = h("p", { class: "muted", "aria-live": "polite" });
+  const button = h("button", { type: "button", class: "button" });
+  const say = (words, name, onclick) => {
+    status.textContent = words;
+    button.hidden = !name;
+    Object.assign(button, { textContent: name ?? "", onclick: onclick ?? null });
+  };
+  async function look() {
+    say("Looking for a new version");
+    const found = await findNewVersion(() => say("Downloading the new version. Leave Kraft open."));
+    if (found === "ready") say("A new version is ready. Your workouts stay.", "Update now", update);
+    else if (found === "latest") say("This is the latest version.");
+    else if (found === "slow") say("The new version is still downloading. Leave Kraft open.", "Look again", look);
+    else say("Can't look for a new version now. Check your internet.", "Look again", look);
+  }
+  async function update() {
+    say("Updating");
+    await useNewVersion(15_000); // starts Kraft again
+    say("The update didn't start. Close Kraft completely and open it again.", "Try again", update);
+  }
+  look();
+  return h("section", { class: "card stack", "aria-label": "Version" }, h("div", {}, h("div", { class: "row" }, h("h2", {}, "Version"), h("span", { class: "value" }, VERSION)), status), button);
 }
 
 // An exercise that runs meanwhile stops, and keeps the sets that are done.

@@ -157,7 +157,6 @@ export function resumeRun({ run }, now) {
   run.start += now - run.paused;
   run.paused = null;
 }
-export const skipRunRest = (session, now) => go(session, "ready", now, { set: nextSet(runAt(session, now).entry), side: 1 });
 // Ends the work before its time. A hold is logged with its whole seconds; before the first one there is nothing to log.
 export function endWork(session, now) {
   const { entry, gone } = runAt(session, now);
