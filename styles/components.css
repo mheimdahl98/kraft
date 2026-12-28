@@ -128,18 +128,17 @@ a.button { display: grid; grid-template-columns: minmax(0, auto); place-content:
 .running { overflow-x: clip; min-height: 100dvh; align-content: space-between; justify-items: center; text-align: center; padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom)); }
 .running-actions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 
-.ring { --width: 0.875rem; position: relative; display: grid; place-items: center; align-content: center; text-align: center; width: 12rem; aspect-ratio: 1; border-radius: 50%; }
+/* Red at the start, bright yellow halfway (--early), green at the end (--late). */
+.ring { --now: color-mix(in oklch, var(--ring-3) var(--late, 0%), color-mix(in oklch, var(--swapped) var(--early, 0%), var(--skipped))); --width: 0.875rem; position: relative; display: grid; place-items: center; align-content: center; text-align: center; width: 12rem; aspect-ratio: 1; border-radius: 50%; }
 .ring::before {
   content: ""; position: absolute; inset: 0; border-radius: 50%;
   background: conic-gradient(transparent calc(var(--progress) * 1turn), var(--line) 0),
-    conic-gradient(var(--ring-1), var(--ring-2), var(--ring-3), var(--ring-4), var(--ring-5), var(--ring-6), var(--ring-7));
+    linear-gradient(var(--now), var(--now));
   mask: radial-gradient(farthest-side, transparent calc(100% - var(--width)), black calc(100% - var(--width) + 1px));
 }
 .ring .cap { position: absolute; inset: 0; transform: rotate(calc(var(--progress) * 1turn)); }
-.ring::after, .ring .cap::after { content: ""; position: absolute; top: 0; left: calc(50% - var(--width) / 2); width: var(--width); height: var(--width); border-radius: 50%; background: var(--ring-1); }
-.ring .cap::after { background: var(--cap); }
-.ring-rest::before { background: conic-gradient(var(--warm) calc(var(--progress) * 1turn), var(--line) 0); }
-.ring-rest::after, .ring-rest .cap::after { background: var(--warm); }
+.ring::after, .ring .cap::after { content: ""; position: absolute; top: 0; left: calc(50% - var(--width) / 2); width: var(--width); height: var(--width); border-radius: 50%; background: var(--now); }
+.ring-rest, .ring-paused { --now: var(--text-muted); }
 .ring-large { --width: 1.5rem; width: min(100%, 20rem); }
 .ring-time { font-size: var(--size-timer); font-weight: var(--weight-strong); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .ring-large .ring-time { font-size: var(--size-timer-full); }
@@ -218,10 +217,14 @@ h2 + .number-row { margin-top: var(--space-2); }
 .stepper .field { background: transparent; color: var(--text); font-size: var(--size-body); }
 
 .sheet {
-  position: fixed; inset: auto 0 0; width: 100%; max-width: none; margin: 0; border: 0; color: var(--text); background: var(--surface);
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--text); background: transparent;
+}
+.sheet[open] { display: flex; flex-direction: column; justify-content: flex-end; }
+/* The sheet always fills the screen and only the panel in it is seen: a real iPhone made the sheet itself too tall and stretched its buttons. */
+.sheet-panel {
+  display: grid; gap: var(--space-4); align-content: start; max-height: calc(100% - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain; background: var(--surface);
   padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom)); border-radius: var(--radius-card) var(--radius-card) 0 0;
 }
-.sheet[open] { display: grid; gap: var(--space-4); }
 .sheet:focus-visible { outline: none; }
 .sheet::backdrop { background: var(--bg); opacity: 0.7; }
 html:has(.sheet[open]) { overflow: hidden; }
@@ -307,7 +310,6 @@ button.link { padding: 0; font: inherit; background: transparent; border: 0; cur
 .stack > .button-quiet { justify-self: start; }
 .ask .button:not(.button-main) { background: var(--raised); }
 .card:has(> .switch[hidden]) > .switch:not([hidden]) { border-top: 0; }
-.ring-paused::before, .ring-paused::after, .ring-paused .cap { filter: grayscale(1) brightness(0.6); }
 .running-actions > :only-child { grid-column: 1 / -1; }
 .round-count { display: grid; justify-items: center; }
 .running-slot { display: grid; justify-items: center; align-items: center; gap: var(--space-4); min-height: 1.5rem; }
@@ -329,3 +331,25 @@ h1:focus { outline: none; } /* focused by the app, not by the keyboard */
 .problem:empty { display: none; }
 /* Only read aloud, for example where a moved row went. */
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* As high as the card with the last set, so the ring stays in its place when the rest begins. */
+.run-middle { display: grid; align-content: center; gap: var(--space-1); width: 100%; min-height: 9.25rem; }
+.running:has(.run-middle) { gap: var(--space-3); }
+.running:has(.run-middle) .ring-large { width: min(100%, 20rem, 48dvh - 1.5rem); } /* room for a long name */
+.running .card { width: 100%; text-align: left; }
+.running .card .field { text-align: center; }
+
+/* An exercise that runs, in two sizes: small above its sets, and the full screen. Swiping goes from one to the other. */
+.grown { display: block; padding: 0; }
+.grown > .spoken { top: 0; }
+.run-full { position: relative; }
+.run-over { position: fixed; inset: 0; z-index: 3; overflow: hidden; }
+.run-full > :first-child { padding-inline: calc(var(--tap) + var(--space-2)); } /* room for Stop, always, so nothing moves on a pause */
+.run-full > .link { position: absolute; top: calc(var(--space-4) + env(safe-area-inset-top)); right: var(--space-4); }
+.run-controls { position: relative; }
+.run-controls .button { min-height: 3.25rem; } /* as high as Start, so it never jumps */
+.run-start { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--radius-pill); background: linear-gradient(100deg, var(--action-1), var(--action-2)); color: var(--on-color); font-weight: var(--weight-strong); pointer-events: none; }
+.run-controls > .button:has(+ .run-start) { grid-column: 1 / -1; }
+.run-early > .button { color: transparent; }
+.swipes, .run-full { touch-action: none; -webkit-user-select: none; user-select: none; }
+.swipes .button, .swipes .field, .swipes .link, .run-full .button, .run-full .field, .run-full .link { touch-action: none; }
+.ring-tap { font: inherit; font-variation-settings: inherit; position: absolute; inset: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; } /* the whole ring as a button */

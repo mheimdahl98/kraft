@@ -3,7 +3,7 @@
 // Addresses, all after "workout/":
 //   open/P/W, free                    a workout before it starts, a free one
 //   now                               the workout under way
-//   now/X, now/X/hold                 one of its exercises, a hold counting down. Also used before the workout starts
+//   now/X, now/X/run                  one of its exercises, and that one running by itself. Also used before the workout starts
 //   now/X/swap, now/add               swapping and adding, each with the screens to find an exercise under it
 //   done/S                            the summary
 import { isDue } from "../backup.mjs";
@@ -12,10 +12,10 @@ import { draft } from "../drafts.mjs";
 import { ordered } from "../moving.mjs";
 import { limit, numberRow, openWheels } from "../picker.mjs";
 import { clock, describe, longClock, minutes, newProgram, newWorkout, some } from "../programs.mjs";
-import { asPlan, bestOf, changeRest, doneWords, heldFor, heldSeconds, holdAt, isDone, isSettled, lastWords, loadKind, loadText, nextSet, restLeft,
-  setDifferent, setNumbers, setSetCount, startRest, ticked, tickSet } from "../sessions.mjs";
+import { asPlan, bestOf, changeRest, correctSet, doneWords, endWork, fitRun, setTimes, isDone, isSettled, lastWords, loadKind, loadText, loadWords, moveRun, nextSet, pauseRun, restLeft, resumeRun,
+  runAt, runsItself, setDifferent, setNumbers, setSetCount, skipRunRest, startRest, startRun, stopRun, ticked, tickSet, workOf } from "../sessions.mjs";
 import { allowSound, beep, keepAwake, whileShown } from "../signals.mjs";
-import { ask, chevron, choice, dayText, figure, h, heading, linked, notSaved, pictureOf, ring, switchButton } from "../ui.mjs";
+import { ask, chevron, choice, dayText, figure, h, heading, linked, notSaved, pictureOf, ring, settle, sheetOf, switchButton } from "../ui.mjs";
 import { category, clearSearch, exercises, newExercise, WITH } from "./exercises.mjs";
 
 const TAB = "#workout";
@@ -26,7 +26,12 @@ const at = (entry, ...more) => [NOW, entry.id, ...more].join("/");
 export function workoutScreen(app, [first, ...rest]) {
   const { sessions } = app;
   if (first === "done") return summary(app, rest[0]);
-  if (sessions.live()?.hold) return holding(app);
+  // An exercise that runs fills the screen, until you swipe it down.
+  const run = sessions.live()?.run;
+  if (run && (!app.came || first !== "now" || rest[1] === "run")) {
+    const { entry } = runAt(sessions.live(), Date.now());
+    return location.hash === at(entry, "run") ? exercise(app, entry, NOW, true) : at(entry, "run");
+  }
   if (first === "open") {
     const program = app.programs.get(rest[0]);
     const workout = program?.workouts.find((w) => w.id === rest[1]);
@@ -116,8 +121,10 @@ function entryRow(app, entry) {
   const [about, mark] = entry.skipped ? ["Skipped", dot("Skipped")]
     : isDone(entry) ? [`${instead}${doneWords(entry)}${entry.sides ? ", each side" : ""}`, dot("Done")]
       : [instead + (ticked(entry).length ? `${ticked(entry).length} of ${some(entry.sets.length, "set")} done` : describe(asPlan(entry), entry)), entry.instead ? dot("Swapped") : chevron()];
+  const below = h("span", { class: "muted" }, about);
+  if (app.sessions.live()?.run?.entry === entry.id) whileShown(below, () => { below.textContent = `${ticked(entry).length} of ${some(entry.sets.length, "set")} done`; });
   return h("a", { class: `list-row${entry.skipped ? " list-skipped" : ""}`, href: at(entry), "data-id": entry.id, draggable: "false", "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown" },
-    pictureOf(app, entry), h("span", {}, entry.name, h("span", { class: "muted" }, about)), mark);
+    pictureOf(app, entry), h("span", {}, entry.name, below), mark);
 }
 
 // The tab
@@ -217,6 +224,12 @@ function running(app) {
   const rest = h("span", { class: "rest", role: "timer" });
   const top = h("div", { class: "row" }, h("h1", {}, session.name), rest);
   whileShown(top, () => {
+    if (session.run) {
+      const now = runAt(session, Date.now());
+      const { above, time } = face(now);
+      rest.textContent = `${now.paused ? "Paused" : above} ${time}`;
+      return;
+    }
     const left = restLeft(session, Date.now());
     rest.textContent = left ? `Rest ${clock(Math.ceil(left))}` : "";
   });
@@ -228,8 +241,13 @@ function running(app) {
 
 // One exercise
 
-function exercise(app, entry, back) {
+const STEP = { hold: 1, work: 5, rest: 15, idle: 15 }; // seconds, on the buttons beside the ring
+
+// While it runs by itself this is one screen in two sizes: the exercise with a small ring, and a full screen it grows into under your
+// finger. Only one of them is in the page, except while it moves.
+function exercise(app, entry, back, grown = false) {
   const { sessions } = app;
+  const isRunning = () => sessions.live()?.run?.entry === entry.id;
   const timed = entry.count === "time";
   const load = loadKind(entry);
   const before = sessions.before(entry.exercise, sessions.current().workout, entry.plan);
@@ -242,23 +260,42 @@ function exercise(app, entry, back) {
 
   // Draws everything but the ring again, and leaves the keyboard where it was.
   let ringPart;
+  let drawRing;
+  let tapped = 0; // when the ring was
+  const low = h("div", { class: "running-actions run-controls" });
   function show() {
     const held = body.contains(document.activeElement) && document.activeElement.dataset.name;
-    const working = entry.started || timed;
+    const itself = runsItself(entry);
+    const working = entry.started || itself;
     if (working) ringPart ??= timer();
-    const parts = working ? [ringPart, ...(timed && !isDone(entry) ? [button("start", "button button-main", "Start hold", startHold)] : []), timed ? holdCard() : setsCard()]
+    const parts = working ? [ringPart, ...(itself && !isDone(entry) ? [low] : []), timed ? holdCard() : setsCard()]
       : [beforeCard(), button("start", "button button-main", `Start ${entry.name}`, begin)];
+    if (!isRunning()) low.replaceChildren(startButton());
     body.replaceChildren(...parts, ...(isDone(entry) ? [] : [h("div", { class: "running-actions" },
       h("a", { class: "button", href: at(entry, "swap") }, "Swap exercise"), ...(entry.skipped ? [] : [button("skip", "button", "Skip exercise", skip)]))]));
     if (held) find(held)?.focus({ preventScroll: true });
+    if (body.isConnected) markSwipes();
   }
-  const changed = (what = "Your change") => { show(); keep(app, what); };
+  const startButton = () => button("start", "button button-main", timed ? "Start hold" : "Start", startSets);
+  function refresh() {
+    if (sessions.live()) fitRun(sessions.live(), Date.now());
+    shown = undefined;
+    if (isRunning()) draw();
+    else show();
+  }
+  const changed = (what = "Your change") => { refresh(); keep(app, what); };
 
   // Before the workout has started, this starts its time too.
   function wake() {
     sessions.begin(Date.now());
+    alone();
     title.querySelector(".link").href = NOW;
     Object.assign(entry, { started: true, skipped: false });
+  }
+  // Only one exercise runs at a time. Sets that are done in the other one stay.
+  function alone() {
+    const live = sessions.live();
+    if (live.run && !isRunning()) stopRun(live, Date.now());
   }
   function begin() {
     wake();
@@ -267,6 +304,7 @@ function exercise(app, entry, back) {
     spot(`tick ${nextSet(entry)}`).focus({ preventScroll: true });
   }
   function skip() {
+    if (isRunning()) stopRun(sessions.live(), Date.now());
     entry.skipped = true;
     if (sessions.live()) saved(app, "Your choice", () => leave(app));
     else app.go(back);
@@ -285,20 +323,26 @@ function exercise(app, entry, back) {
     if (load === "kg" && set.kg === null) return numbers(entry.different ? i : undefined, () => tick(i));
     wake();
     tickSet(entry, i, now);
-    startRest(sessions.live(), entry.rest, now);
-    show();
+    fitRun(sessions.live(), now, i);
+    if (!isRunning()) startRest(sessions.live(), entry.rest, now);
+    refresh();
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (entry.different) body.querySelector(".set-next")?.scrollIntoView({ block: "nearest", behavior: smooth ? "smooth" : "auto" }); // only if the tabs hide it
     saved(app, `Set ${i + 1}`, () => { if (isDone(entry)) leave(app); });
   }
 
-  function startHold() {
+  function startSets() {
     const set = nextSet(entry);
-    if (load === "kg" && entry.sets[set].kg === null) return numbers(undefined, startHold);
+    if (load === "kg" && entry.sets[set].kg === null) return numbers(entry.different ? set : undefined, startSets);
     wake();
-    Object.assign(sessions.live(), { rest: null, hold: { entry: entry.id, set, start: Date.now() } });
-    sessions.save().catch(() => {}); // saved again, and checked, when the set is logged
-    app.go(at(entry, "hold"));
+    startRun(sessions.live(), entry, Date.now());
+    sessions.save().catch(() => {}); // saved again, and checked, when a set is logged
+    startTop = low.getBoundingClientRect().top;
+    shown = undefined;
+    draw();
+    settle(low, high);
+    fromStart();
+    glide(1);
   }
 
   // Weight and reps
@@ -307,15 +351,9 @@ function exercise(app, entry, back) {
   const setOf = (i) => entry.sets[i ?? (nextSet(entry) < 0 ? entry.sets.length - 1 : nextSet(entry))];
   function numbers(i, then, label) {
     const set = setOf(i);
-    const wheels = [
-      ...(load === "none" ? [] : [load === "kg" ? { kind: "kg", label: "Kg", value: set.kg ?? 20 } : { kind: "load", label: "BW", value: { kg: set.kg, band: set.band } }]),
-      ...(timed ? [] : [{ kind: "count", label: "Reps", value: set.amount }]),
-    ];
+    const wheels = wheelsOf(entry, set);
     openWheels(spot(`${setName(i)}, ${label ?? wheels[0].label}`), setName(i), wheels, (...values) => {
-      const change = {};
-      if (load !== "none") Object.assign(change, load === "kg" ? { kg: values.shift() } : values.shift());
-      if (!timed) change.amount = values.shift();
-      setNumbers(entry, i, change);
+      setNumbers(entry, i, changeOf(entry, values));
       changed();
       then?.();
     });
@@ -351,7 +389,7 @@ function exercise(app, entry, back) {
       ...(note ? [h("p", { class: "muted" }, `Note: ${note}`)] : []),
     ];
   }
-  const skippedLine = () => (entry.skipped ? [h("p", { class: "muted" }, `Skipped. ${timed ? "Start a hold" : entry.started ? "Tick a set" : "Start it"} to do it after all.`)] : []);
+  const skippedLine = () => (entry.skipped ? [h("p", { class: "muted" }, `Skipped. ${timed ? "Start a hold" : entry.work ? "Tap Start" : entry.started ? "Tick a set" : "Start it"} to do it after all.`)] : []);
   const beforeCard = () => h("section", { class: "card stack" }, top(planned()), ...skippedLine(), entry.different ? each(false) : same(), ...words());
   const holdCard = () => h("section", { class: "card stack" }, top(planned()), ...skippedLine(), ...(load === "none" ? [] : [same()]), chips(), ...words());
   const setsCard = () => h("section", { class: "card stack" },
@@ -373,34 +411,44 @@ function exercise(app, entry, back) {
     const shorter = h("button", { type: "button", class: "button button-round" });
     const longer = h("button", { type: "button", class: "button button-round" });
     const below = h("button", { type: "button", class: "button" });
-    const box = h("section", { class: "resting", "aria-label": `${timed ? "Hold and rest" : "Rest"} timer, ${entry.name}` }, h("div", { class: "row" }, shorter, dial.el, longer), below);
+    const box = h("section", { class: "resting", "aria-label": `${timed ? "Hold and rest" : entry.work ? "Work and rest" : "Rest"} timer, ${entry.name}` }, h("div", { class: "row" }, shorter, dial.el, longer), below);
     const resting = () => restLeft(sessions.live() ?? {}, Date.now());
+    const tip = h("p", { class: "muted swipe-tip" }, "Swipe up for full screen");
+    box.append(tip);
+    const tap = touchRing(dial.el, 1);
     let mode;
     function draw() {
       const left = resting();
-      const now = left ? "rest" : timed ? "hold" : "idle";
+      const now = isRunning() ? "run" : left ? "rest" : timed ? "hold" : entry.work ? "work" : "idle";
       if (now !== mode) {
         mode = now;
-        dial.el.className = `ring ${{ rest: "ring-rest", hold: "ring-full", idle: "ring-idle" }[now]}`;
-        const by = now === "hold" ? 1 : 15;
+        dial.el.className = `ring ${{ run: "", rest: "ring-rest", hold: "ring-full ring-rest", work: "ring-full ring-rest", idle: "ring-idle" }[now]}`;
+        for (const el of [shorter, longer]) el.classList.toggle("unseen", now === "run");
+        tip.hidden = now !== "run";
+        tap.hidden = now !== "run";
+        const by = STEP[now] ?? 0;
         for (const [el, sign, word] of [[shorter, "−", "less"], [longer, "+", "more"]]) {
           el.textContent = `${sign}${by} s`;
-          el.setAttribute("aria-label", `${now === "hold" ? "Hold" : "Rest"}, ${by} s ${word}`);
+          el.setAttribute("aria-label", `${{ hold: "Hold", work: "Work" }[now] ?? "Rest"}, ${by} s ${word}`);
         }
         below.textContent = left ? "Skip rest" : "Start rest";
       }
-      below.hidden = now === "hold" || (now === "idle" && !entry.rest);
+      below.hidden = now === "run" || now === "hold" || now === "work" || (now === "idle" && !entry.rest);
       const set = setOf();
-      if (now === "rest") {
+      if (now === "run") turn(dial, runAt(sessions.live(), Date.now()));
+      else if (now === "rest") {
         const { length } = sessions.live().rest;
         dial.show({ left: left / length, above: "Rest", time: clock(Math.ceil(left)), below: `of ${clock(length)}` });
       } else if (now === "hold") dial.show({ left: 1, above: "Hold", time: clock(set.amount), below: `Set ${entry.sets.indexOf(set) + 1} of ${entry.sets.length}` });
+      else if (now === "work") dial.show({ left: 1, above: "Work", time: clock(entry.work), below: `${some(entry.sets.length, "set")}, ${entry.rest ? `rest ${clock(entry.rest)}` : "no rest"}` });
       else dial.show({ left: 0, above: "Rest", time: entry.rest ? clock(entry.rest) : "None", below: "after this set" });
     }
     const move = (sign) => () => {
+      if (mode === "run") return;
       if (mode === "rest") {
         if (resting()) changeRest(sessions.live(), sign * 15, Date.now());
       } else if (mode === "hold") setNumbers(entry, nextSet(entry) < 0 ? entry.sets.length - 1 : nextSet(entry), { amount: limit("hold", setOf().amount + sign) });
+      else if (mode === "work") entry.work = Math.max(STEP.work, limit("time", entry.work + sign * STEP.work));
       else entry.rest = limit("time", entry.rest + sign * 15);
       draw();
       keep(app, "Your change");
@@ -409,12 +457,16 @@ function exercise(app, entry, back) {
     longer.addEventListener("click", move(1));
     below.addEventListener("click", () => {
       if (resting()) sessions.live().rest = null;
-      else startRest(sessions.live(), entry.rest, Date.now());
+      else {
+        alone();
+        startRest(sessions.live(), entry.rest, Date.now());
+      }
       draw();
       if (below.hidden) spot("start").focus({ preventScroll: true });
       keep(app, "Your change");
     });
-    whileShown(box, draw);
+    drawRing = draw;
+    draw();
     return box;
   }
 
@@ -427,22 +479,24 @@ function exercise(app, entry, back) {
     }
   }
   function edit() {
-    let [count, rest] = [entry.sets.length, entry.rest];
+    let [count, rest, work] = [entry.sets.length, entry.rest, entry.work];
     const close = () => sheet.close();
     const note = h("input", { class: "field field-text", name: "note", autocomplete: "off", maxlength: "100", placeholder: "Elbows still", value: sessions.note(entry.exercise) });
     note.addEventListener("keydown", (e) => { if (e.key === "Enter") note.blur(); });
-    const sheet = h("dialog", { class: "sheet", "aria-label": "Edit exercise", tabindex: "-1", onclose: () => { sheet.remove(); spot("edit").focus({ preventScroll: true }); } },
+    const sheet = sheetOf({ "aria-label": "Edit exercise", onclose: () => { sheet.remove(); spot("edit").focus({ preventScroll: true }); } },
       h("div", { class: "row" }, h("h2", {}, "Edit exercise"), h("button", { type: "button", class: "link", onclick: close }, "Cancel")),
-      h("div", {}, numberRow("count", "Sets", count, (n) => { count = n; }, { steps: true, least: Math.max(1, ticked(entry).length) }), numberRow("time", "Rest", rest, (s) => { rest = s; })),
+      h("div", {}, numberRow("count", "Sets", count, (n) => { count = n; }, { steps: true, least: Math.max(1, ticked(entry).length) }),
+        ...(timed ? [] : [numberRow("time", "Work time", work, (s) => { work = s; })]), numberRow("time", "Rest", rest, (s) => { rest = s; })),
       h("label", { class: "label" }, h("span", { class: "muted" }, "Note"), note),
       h("button", { type: "button", class: "button button-main", onclick: () => {
         const was = isDone(entry);
         close();
         setSetCount(entry, count);
-        entry.rest = rest;
+        setTimes(sessions.live(), entry, { rest, work }, Date.now());
+        ringPart = undefined;
         const words = note.value.trim();
         if (words !== sessions.note(entry.exercise)) saveNote(words);
-        show();
+        refresh();
         if (sessions.live()) saved(app, "Your change", () => { if (!was && isDone(entry)) leave(app); });
       } }, "Done"));
     document.body.append(sheet);
@@ -450,81 +504,340 @@ function exercise(app, entry, back) {
     sheet.focus();
   }
 
+  // The full screen
+
+  let shown; // which part of the run is on the screen
+  const spoken = h("p", { class: "spoken", "aria-live": "polite" }); // always in the page, in both sizes
+  const large = ring("ring-large");
+  const where = h("p", { class: "muted" });
+  const middle = h("div", { class: "run-middle" });
+  const high = h("div", { class: "running-actions run-controls" });
+  const stopLink = h("button", { type: "button", class: "link", onclick: stop }, "Stop");
+  const full = h("section", { class: "screen running run-full", "aria-label": "Full screen" }, h("div", {}, h("h1", {}, entry.name), where), large.el, middle, high, stopLink);
+  touchRing(large.el, 0);
+
+  // Every tap: first on to where it is by now, then the change, and saved.
+  // "always" is for a button that means the same in every part. The others belong to the part they were drawn for: when that is over,
+  // for example after a double tap, they do nothing.
+  function act(change, always = false) {
+    const meant = shown;
+    return () => {
+      if (!isRunning()) return undefined;
+      const live = sessions.live();
+      const now = Date.now();
+      moveRun(live, now);
+      if (live.run && (always || keyOf(live.run) === meant)) change(live, now);
+      if (!live.run) return ended(app, entry);
+      draw();
+      return keep(app, "Your change");
+    };
+  }
+  // One button. Only a pause makes it two.
+  function controls({ kind, paused, gone }) {
+    const make = (text, onclick, look = "") => button(text, `button ${look}`, text, onclick);
+    if (!paused) return [make("Pause", act(pauseRun, true))];
+    const early = kind === "work" && !(timed && gone < 1); // a hold of no second has nothing to log
+    return [...(early ? [make("Done early", act(endWork))] : kind === "rest" ? [make("Skip rest", act(skipRunRest))] : []),
+      make("Continue", act((live, now) => { if (live.run.paused) resumeRun(live, now); }), "button-main")];
+  }
+  async function stop() {
+    if (!isRunning()) return;
+    stopRun(sessions.live(), Date.now());
+    refresh();
+    if (!isDone(entry)) high.replaceChildren(startButton());
+    stopLink.hidden = true;
+    const there = glide(0);
+    settle(title); // Back comes where Stop was
+    saved(app, "Your change", async () => {
+      await there;
+      if (isDone(entry)) leave(app);
+    });
+  }
+  function runWords({ kind, set, side }) {
+    const rest = entry.rest ? `Then rest ${clock(entry.rest)}` : "No rest";
+    const last = entry.sets.every((s, i) => i === set || s.at);
+    const load = loadWords(entry, entry.sets[set]);
+    const next = kind === "ready" ? `Then ${clock(workOf(entry, set))} of ${timed ? "holding" : "work"}` : entry.sides && side === 1 ? "Then switch sides" : last ? "Last set" : rest;
+    const big = timed ? load : lastWords(entry, [entry.sets[set]]);
+    return [...(big ? [h("p", { class: "big" }, big)] : []), h("p", { class: "muted" }, next)];
+  }
+  // The set that was just done: change it if it went differently.
+  function doneCard(i) {
+    const set = entry.sets[i];
+    const wheels = wheelsOf(entry, set);
+    if (!wheels.length) return [h("p", { class: "muted" }, `Set ${i + 1} done, ${lastWords(entry, [set])}`)];
+    const name = `Set ${i + 1}`;
+    const change = (label) => () => openWheels({ focus: (how) => requestAnimationFrame(() => middle.querySelector(`[data-name="${label}"]`)?.focus(how)) }, name, wheelsOf(entry, set), (...values) => {
+      correctSet(entry, i, changeOf(entry, values));
+      changed();
+    });
+    return [h("section", { class: "card stack", "aria-label": name },
+      h("div", { class: "row" }, h("h2", {}, `${name} done`), h("span", { class: "muted" }, timed ? "Tap to change." : "Did fewer? Tap to change.")),
+      h("div", { class: "fields" }, ...wheels.map(({ label }) => {
+        const text = label === "Reps" ? String(set.amount) : loadText(entry, set);
+        return h("button", { type: "button", class: "field field-tile", "data-name": label, "aria-label": `${name}, ${label}, ${text}`, onclick: change(label) },
+          h("span", { class: "muted" }, label), h("span", { class: "value" }, text));
+      })))];
+  }
+
+
+  function draw() {
+    drawRing?.();
+    if (!isRunning()) {
+      if (shown !== undefined) refresh();
+      return;
+    }
+    const now = runAt(sessions.live(), Date.now());
+    turn(large, now);
+    const key = keyOf(now);
+    if (key === shown) return;
+    const first = shown === undefined;
+    shown = key;
+    const of = `of ${entry.sets.length}`;
+    where.textContent = now.kind === "rest" ? `Next: set ${nextSet(entry) + 1} ${of}` : `Set ${now.set + 1} ${of}${entry.sides ? `, side ${now.side} of 2` : ""}`;
+    if (!first) spoken.textContent = `${now.paused ? "Paused" : face(now).above}. ${where.textContent}`;
+    middle.replaceChildren(...(now.kind === "rest" ? doneCard(now.set) : runWords(now)));
+    stopLink.hidden = !now.paused;
+    red = undefined; // goes with the old buttons
+    high.classList.remove("run-early");
+    for (const row of [low, high]) {
+      const held = row.contains(document.activeElement);
+      row.replaceChildren(...controls(now));
+      if (held) row.lastChild.focus({ preventScroll: true });
+    }
+    show();
+    drawRing?.();
+    if (!first) settle(low, high);
+  }
+
+  // From one size to the other
+
+  let size = grown ? 1 : 0; // 0 is the exercise, 1 the full screen
+  let frame;
+  let red; // the color of Start, which fades away on the way down
+  let startTop; // where Start was: the line about swiping moves the button a little
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tabs = document.querySelector(".tabs");
+
+  function fromStart() {
+    red = h("span", { class: "run-start", "aria-hidden": "true" }, timed ? "Start hold" : "Start");
+    high.append(red);
+  }
+  function place() {
+    const main = spoken.parentElement;
+    if (!main) return;
+    const little = ringPart.querySelector(".ring");
+    const tip = ringPart.querySelector(".swipe-tip");
+    if (size === 0 || size === 1) { // there
+      red = red?.remove();
+      high.classList.remove("run-early");
+      full.classList.remove("run-over");
+      for (const el of [large.el, high]) el.style.transform = "";
+      for (const el of large.el.children) el.style.fontSize = "";
+      large.el.style.removeProperty("--width");
+      for (const el of [...full.children, title, body, tabs, ...tabs.children, tip]) el.style.opacity = "";
+      for (const el of [little, low]) el.style.visibility = "";
+      if (size) {
+        title.remove();
+        body.remove();
+        if (!full.isConnected) main.prepend(full);
+      } else {
+        full.remove();
+        if (!title.isConnected) main.prepend(title, body);
+      }
+      app.grown(size === 1);
+      history.replaceState(null, "", size ? at(entry, "run") : at(entry));
+      if (size) scrollTo(0, 0);
+      else markSwipes();
+      return;
+    }
+    if (!full.isConnected || !title.isConnected) { // both, on top of each other
+      full.classList.add("run-over");
+      app.grown(false);
+      if (!title.isConnected) main.prepend(title, body);
+      if (!full.isConnected) spoken.before(full);
+    }
+    const back = 1 - size;
+    for (const el of [large.el, high]) el.style.transform = "";
+    const [from, to, start, end] = [little, large.el, low, high].map((el) => el.getBoundingClientRect());
+    const move = (side, length) => (from[side] + from[length] / 2 - to[side] - to[length] / 2) * back;
+    const scale = 1 + (from.width / to.width - 1) * back;
+    large.el.style.transform = `translate(${move("left", "width")}px, ${move("top", "height")}px) scale(${scale})`;
+    // Its line and words have their own sizes, small and large. They change evenly too, so nothing jumps at the end.
+    const between = (read) => (read(little) * back + read(large.el) * size) / scale;
+    large.el.style.removeProperty("--width");
+    large.el.style.setProperty("--width", `${between((el) => parseFloat(getComputedStyle(el).getPropertyValue("--width")))}rem`);
+    [...large.el.children].forEach((part, i) => {
+      part.style.fontSize = "";
+      if (part.textContent) part.style.fontSize = `${between((el) => parseFloat(getComputedStyle(el.children[i]).fontSize))}px`;
+    });
+    if (low.isConnected) high.style.transform = `translateY(${((red ? startTop : start.top) - end.top) * back}px)`;
+    for (const el of full.children) if (el !== large.el && el !== high) el.style.opacity = Math.max(0, size * 3 - 2);
+    for (const el of [title, body, ...tabs.children]) el.style.opacity = Math.max(0, 1 - size * 2);
+    tabs.style.opacity = Math.min(1, Math.max(0, 3 - size * 4)); // after its words, so the page doesn't show through
+    tip.style.opacity = Math.max(0, 1 - size * 6);
+    for (const el of [little, low]) el.style.visibility = "hidden";
+    if (red) {
+      const early = size < 0.35; // one word at a time
+      red.style.opacity = Math.max(0, 1 - size * 1.6);
+      red.firstChild.data = early ? (timed ? "Start hold" : "Start") : "";
+      high.classList.toggle("run-early", early);
+    }
+  }
+  // Resolves once it is there.
+  function glide(to) {
+    cancelAnimationFrame(frame);
+    if (to && !isRunning()) return glide(0);
+    const [from, began] = [size, performance.now()];
+    return new Promise((resolve) => {
+      const step = (now) => {
+        if (!spoken.isConnected) return resolve(); // another screen was opened meanwhile
+        if (to && !isRunning()) return resolve(glide(0)); // the last set ended meanwhile
+        const part = calm() ? 1 : Math.min(1, Math.max(0, now - began) / 320);
+        size = part === 1 ? to : from + (to - from) * (1 - (1 - part) ** 3);
+        place();
+        if (part < 1) frame = requestAnimationFrame(step);
+        else {
+          app.toTitle();
+          resolve();
+        }
+      };
+      if (calm()) step(began);
+      else frame = requestAnimationFrame(step);
+    });
+  }
+  function touchRing(el, to) {
+    const tap = h("button", { type: "button", class: "ring-tap", "aria-label": to ? "Full screen" : "Show the sets", onclick: (e) => {
+      if (!isRunning() || (e.detail && Date.now() - tapped < 700)) return; // a double tap would go there and back
+      tapped = Date.now();
+      glide(to);
+    } });
+    el.append(tap);
+    return tap;
+  }
+
+  // Where a swipe starts. When the page has to scroll, only the ring and the button take it, and the rest scrolls.
+  function markSwipes() {
+    const on = isRunning();
+    const fits = document.documentElement.scrollHeight <= innerHeight;
+    for (const el of [title, body]) el.classList.toggle("swipes", on && fits);
+    for (const el of [ringPart, low]) el?.classList.toggle("swipes", on);
+  }
+  let quiet = 0; // until when a tap is the end of a swipe
+  for (const el of [title, body, full]) {
+    let from;
+    el.addEventListener("pointerdown", (e) => {
+      if (!e.isPrimary || e.button || !isRunning() || (el !== full && !e.target.closest(".swipes"))) return;
+      from = { x: e.clientX, y: e.clientY, size, last: e.clientY, time: e.timeStamp, speed: 0, moved: false };
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!from || !e.isPrimary) return;
+      const gone = from.y - e.clientY; // up is more
+      if (!from.moved) {
+        if (Math.hypot(gone, from.x - e.clientX) < 8) return;
+        if (!isRunning() || Math.abs(gone) < Math.abs(from.x - e.clientX) || (gone < 0 ? from.size === 0 : from.size === 1)) {
+          from = undefined;
+          return;
+        }
+        from.moved = true;
+        cancelAnimationFrame(frame);
+        el.setPointerCapture(e.pointerId); // what is under the finger may be drawn again
+      }
+      from.speed = (from.last - e.clientY) / Math.max(1, e.timeStamp - from.time);
+      Object.assign(from, { last: e.clientY, time: e.timeStamp });
+      if (calm() || !isRunning()) return;
+      size = Math.min(0.999, Math.max(0.001, from.size + gone / 180));
+      place();
+    });
+    for (const end of ["pointerup", "pointercancel"]) el.addEventListener(end, (e) => {
+      if (!from || !e.isPrimary) return;
+      const { moved, y, size: was } = from;
+      const speed = e.timeStamp - from.time > 80 ? 0 : from.speed; // held still before letting go: no flick
+      from = undefined;
+      if (!moved) return;
+      quiet = Date.now() + 100;
+      if (!spoken.isConnected) return;
+      const reached = calm() ? was + (y - e.clientY) / 180 : size;
+      glide(Math.abs(speed) > 0.4 && end === "pointerup" ? Number(speed > 0) : Number(reached > 0.5));
+    });
+    el.addEventListener("click", (e) => {
+      if (Date.now() > quiet) return;
+      e.stopPropagation();
+      e.preventDefault();
+    }, true);
+  }
+
   show();
-  return [title, body];
-}
-
-// A hold, full screen
-
-function holding(app) {
-  const live = app.sessions.live();
-  const { entry, set } = holdAt(live, live.hold.start);
-  if (location.hash !== at(entry, "hold")) return at(entry, "hold");
-  const dial = ring("ring-large");
-  const [where, tip] = [h("p", { class: "muted" }), h("p", { class: "muted" })];
-  const write = (el, text) => { if (el.textContent !== text) el.textContent = text; };
-  whileShown(dial.el, () => {
-    const now = live.hold && holdAt(live, Date.now());
-    if (!now || now.over) return;
-    const ready = now.kind === "ready";
-    dial.el.classList.toggle("ring-rest", ready);
-    dial.show({ left: now.left / now.length, above: !ready ? "Hold" : now.side === 2 ? "Switch sides" : "Get ready", time: clock(Math.ceil(now.left)), below: `of ${clock(now.length)}` });
-    write(where, `Set ${set + 1} of ${entry.sets.length}${entry.sides ? `, side ${now.side} of 2` : ""}`);
-    write(tip, ready ? "The hold starts by itself." : "Stop early and the seconds you held are logged.");
-  });
-  const parts = [
-    h("div", {}, h("h1", {}, entry.name), where), dial.el, tip,
-    h("button", { type: "button", class: "button", onclick: () => stopHold(app) }, "Stop"),
-  ];
-  parts.running = true;
+  whileShown(spoken, draw);
+  requestAnimationFrame(() => { if (body.isConnected) markSwipes(); });
+  const parts = grown ? [full, spoken] : [title, body, spoken];
+  parts.grown = grown;
   return parts;
 }
 
-async function stopHold(app) {
-  const live = app.sessions.live();
-  const now = Date.now();
-  const where = live?.hold && holdAt(live, now);
-  if (!where) return;
-  if (where.over) return logHold(app, where.entry, where.set, where.entry.sets[where.set].amount, where.end);
-  const seconds = heldSeconds(where);
-  if (seconds) return logHold(app, where.entry, where.set, seconds, now);
-  live.hold = null;
-  await arrive(app, at(where.entry));
-  keep(app, "Your change");
+// Weight and reps on wheels
+
+const wheelsOf = (entry, set) => {
+  const load = loadKind(entry);
+  return [
+    ...(load === "none" ? [] : [load === "kg" ? { kind: "kg", label: "Kg", value: set.kg ?? 20 } : { kind: "load", label: "BW", value: { kg: set.kg, band: set.band } }]),
+    ...(entry.count === "time" ? [] : [{ kind: "count", label: "Reps", value: set.amount }]),
+  ];
+};
+function changeOf(entry, [...values]) {
+  const load = loadKind(entry);
+  const change = load === "none" ? {} : load === "kg" ? { kg: values.shift() } : { ...values.shift() };
+  if (entry.count !== "time") change.amount = values.shift();
+  return change;
 }
 
-async function logHold(app, entry, i, seconds, when) {
+// What the ring says while an exercise runs by itself.
+const face = ({ entry, kind, side, paused, left, length }) => ({ left: length ? left / length : 0, time: clock(Math.ceil(left)), below: paused ? "Paused" : `of ${clock(length)}`,
+  above: kind === "rest" ? "Rest" : kind === "work" ? (entry.count === "time" ? "Hold" : "Work") : side === 2 ? "Switch sides" : "Get ready" });
+function turn(dial, now) {
+  dial.el.classList.toggle("ring-rest", now.kind !== "work");
+  dial.el.classList.toggle("ring-paused", Boolean(now.paused));
+  dial.show(face(now));
+}
+const keyOf = ({ kind, set, side, paused }) => `${kind} ${set} ${side} ${Boolean(paused)}`;
+
+// The last set is done. Away from the full screen first: if saving fails, you are not stuck there.
+async function ended(app, entry) {
   const live = app.sessions.live();
-  const set = entry.sets[i];
-  heldFor(set, seconds);
-  live.hold = null;
-  tickSet(entry, i, when);
-  startRest(live, entry.rest, when);
-  if (location.hash === at(entry, "hold")) await arrive(app, at(entry));
-  saved(app, `Set ${i + 1}`, () => { if (isDone(entry)) leave(app); });
+  const sheet = document.querySelector("dialog[open]");
+  if (sheet) { // finish that first: you may be adding a set
+    app.sessions.save().catch(() => {}); // checked below
+    await new Promise((resolve) => sheet.addEventListener("close", () => setTimeout(resolve), { once: true }));
+    if (app.sessions.live() !== live) return;
+  }
+  if (location.hash === at(entry, "run")) await arrive(app, at(entry));
+  saved(app, `Set ${entry.sets.length}`, () => {
+    if (isDone(entry) && [NOW, at(entry)].includes(location.hash)) leave(app); // otherwise you are busy with something else
+  });
 }
 
-// Runs all the time, whatever screen is open: beeps, keeps the screen on, and logs a hold when its time is up.
+// Runs all the time, whatever screen is open: beeps, keeps the screen on, and goes on with an exercise when its time is up.
 export function watch(app) {
   let last;
   addEventListener("click", () => { if (location.hash.startsWith(TAB) && app.settings.get("sounds")) allowSound(); }, true);
   setInterval(() => {
     const live = app.sessions.live();
     const now = Date.now();
-    const hold = live?.hold && holdAt(live, now);
-    const left = hold ? (hold.over ? 0 : hold.left) : live?.rest ? restLeft(live, now) : undefined;
-    keepAwake("workout", left > 0);
-    // What is being counted. When it changes or reaches zero, that count is over.
-    const what = hold ? `${live.hold.start} ${hold.over ? "over" : `${hold.kind} ${hold.side}`}` : live?.rest ? "rest" : undefined;
+    const entry = live?.run && runAt(live, now).entry;
+    const began = entry && moveRun(live, now);
+    const run = live?.run && runAt(live, now);
+    const left = run ? run.left : live?.rest ? restLeft(live, now) : undefined;
+    keepAwake("workout", left > 0 && !run?.paused);
+    const what = run ? `${run.kind} ${run.set} ${run.side}` : live?.rest ? "rest" : undefined;
     const seconds = left === undefined ? undefined : Math.ceil(left);
-    const sounds = app.settings.get("sounds");
-    if (sounds && last && last.time > now - 1500) { // not for something that ended while the phone was locked
-      if (last.what && last.what !== "rest" && what !== last.what && hold) beep("go");
+    if (app.settings.get("sounds") && last && last.time > now - 1500) { // not for something that ended while the phone was locked
+      if (began) beep(began === "work" ? "go" : "rest");
       else if (what === "rest" && last.what === "rest" && seconds === 0) beep("go");
-      else if (seconds > 0 && seconds <= 3 && (seconds !== last.seconds || what !== last.what)) beep("count");
+      else if (!run?.paused && seconds > 0 && seconds <= 3 && (seconds !== last.seconds || what !== last.what)) beep("count");
     }
     last = { what, seconds, time: now };
-    if (hold?.over) logHold(app, hold.entry, hold.set, hold.entry.sets[hold.set].amount, hold.end);
+    if (began === "end") ended(app, entry);
+    else if (began) saved(app, "Your workout");
     else if (live?.rest && left === 0) live.rest = null;
   }, 200);
 }
@@ -543,7 +856,11 @@ function swapping(app, entry, list, [step, ...rest]) {
   const { sessions } = app;
   const here = at(entry, "swap");
   const choose = async (exercise) => {
-    if (exercise.id !== entry.exercise) sessions.swap(entry, exercise);
+    if (exercise.id !== entry.exercise) {
+      const live = sessions.live();
+      if (live?.run?.entry === entry.id) stopRun(live, Date.now());
+      sessions.swap(entry, exercise);
+    }
     clearSearch();
     await arrive(app, list);
     keep(app, "The swap");
@@ -583,7 +900,7 @@ function summary(app, id) {
   const bests = app.sessions.bests(session);
   const all = session.exercises.length;
   const dial = ring(`ring-large${sets === planned ? " ring-full" : ""}`);
-  dial.show({ left: sets / planned, above: "Time", time: longClock(Math.round((session.end - session.start) / 1000)), below: `${sets} of ${some(planned, "set")}` });
+  dial.show({ left: sets / planned, done: 1, above: "Time", time: longClock(Math.round((session.end - session.start) / 1000)), below: `${sets} of ${some(planned, "set")}` });
   const plain = (entry, name, text, mark, look = "") => h("div", { class: `list-row list-plain${look}` }, pictureOf(app, entry), h("span", {}, name, h("span", { class: "muted" }, text)), mark);
   return [
     h("div", { class: "summary" }, h("h1", {}, session.name), h("p", { class: "muted" }, skipped.length ? `${done.length} of ${some(all, "exercise")} done` : all === 1 ? "1 exercise done" : `All ${all} exercises done`), dial.el),

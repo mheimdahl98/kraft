@@ -1,7 +1,7 @@
 // Numbers set by thumb: wheels in a sheet, and minus and plus.
 import { clock } from "./programs.mjs";
 import { BANDS } from "./sessions.mjs";
-import { choice, h } from "./ui.mjs";
+import { choice, h, sheetOf } from "./ui.mjs";
 
 const range = (from, to, step = 1) => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
 export const KINDS = {
@@ -109,8 +109,8 @@ function loadDial({ value: { kg, band } }) {
 export function openWheels(field, title, numbers, done, yes = "Done") {
   const dials = numbers.map((n) => (n.kind === "load" ? loadDial(n) : dial({ named: numbers.length > 1, ...n })));
   const close = () => sheet.close();
-  const sheet = h("dialog", { class: "sheet", "aria-label": title, tabindex: "-1", onclose: () => { sheet.remove(); field.focus({ preventScroll: true }); },
-    onclick: (e) => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) close(); } },
+  const sheet = sheetOf({ "aria-label": title, onclose: () => { sheet.remove(); field.focus({ preventScroll: true }); },
+    onclick: (e) => { if (e.target === sheet) close(); } },
     h("div", { class: "row" }, h("h2", {}, title), h("button", { type: "button", class: "button button-quiet", onclick: close }, "Cancel")),
     h("div", { class: "dials" }, ...dials.map((d) => d.el)),
     h("button", { type: "button", class: "button button-main", onclick: () => { const values = dials.map((d) => d.value()); close(); done(...values); } }, yes));

@@ -254,6 +254,7 @@ function adding(app, workout, address, [step, id]) {
 function targets(app, workout, back, address, known, exercise = known && app.exercises.get(known.exercise)) {
   if (!exercise) return back;
   const plan = draft(address, () => (known ? structuredClone(known) : newPlan(exercise)));
+  plan.work ??= 0; // left open since before there was a work time
   const [kind, amount] = exercise.count === "time" ? ["hold", "Time"] : ["count", "Reps"];
   const card = h("section", { class: "card numbers" });
 
@@ -267,7 +268,8 @@ function targets(app, workout, back, address, known, exercise = known && app.exe
   }
   const sets = numberRow("count", "Sets", plan.sets.length, (n) => { plan.sets = setCount(plan.sets, n); if (plan.different) show(); }, { steps: true });
   const rest = numberRow("time", "Rest", plan.rest, (v) => { plan.rest = v; });
-  card.append(sets, rest);
+  const work = numberRow("time", "Work time", plan.work, (v) => { plan.work = v; });
+  card.append(sets, ...(exercise.count === "time" ? [] : [work]), rest);
   show();
 
   function done() {

@@ -22,7 +22,7 @@ export const fileName = (now) => `kraft-${dayOf(now)}-${[new Date(now).getHours(
 export async function makeBackup(data, now) {
   const all = await data.everything();
   all.timers = all.timers.filter((t) => t.id !== "run"); // one that is counting right now means nothing later
-  all.done = all.done.map((s) => (s.end ? s : { ...s, rest: null, hold: null })); // the same for a rest
+  all.done = all.done.map((s) => (s.end ? s : { ...s, rest: null, run: null })); // the same for a rest
   const file = { version: data.version, saved: now, data: all };
   return JSON.stringify({ app: "kraft", sum: await sumOf(file), ...file });
 }
@@ -115,7 +115,7 @@ export function lossOf(phone, { saved, data }) {
   return ["The backup replaces everything on this phone.", words, changed ? "Where the two differ, you get what the backup has." : ""].filter(Boolean).join(" ");
 }
 // Regardless of the order things were written in, and of the mark a workout gets with every save.
-const sameAs = ({ saved, rest, hold, ...e }) => JSON.stringify(e, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const sameAs = ({ saved, rest, run, ...e }) => JSON.stringify(e, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
 // When
 

@@ -31,7 +31,9 @@ function start(app) {
     }
     main.replaceChildren(...parts);
     main.classList.toggle("running", Boolean(parts.running)); // full screen, without the tabs
-    tabs.hidden = Boolean(parts.running);
+    for (const el of [tabs, ...tabs.children]) el.style.opacity = "";
+    app.grown(Boolean(parts.grown));
+    tabs.hidden = Boolean(parts.running || parts.grown);
     app.came = location.hash || "#workout"; // where the next screen was opened from
     keepDrafts();
     scrollTo(0, 0);
@@ -42,6 +44,12 @@ function start(app) {
     title.tabIndex = -1;
     title.focus({ preventScroll: true });
   }
+  app.toTitle = toTitle;
+  // An exercise that fills the whole screen, without the tabs.
+  app.grown = (on) => {
+    main.classList.toggle("grown", on);
+    tabs.hidden = on;
+  };
   app.go = (address) => {
     if (location.hash !== address) return location.replace(address);
     show();

@@ -282,7 +282,7 @@ function running(app, run) {
     const paused = run.paused !== null;
     dial.el.classList.toggle("ring-rest", kind !== "work");
     dial.el.classList.toggle("ring-paused", paused);
-    dial.show({ left: words.part, above: words.above, time: words.time, below: paused ? "Paused" : words.below });
+    dial.show({ left: words.part, done: words.place.limit === Infinity && kind === "work" ? 1 : undefined, above: words.above, time: words.time, below: paused ? "Paused" : words.below });
     write(sub, words.sub);
     write(line, kind !== "ready" ? words.line : app.settings.get("sounds") ? "Keep the phone unlocked to hear the beeps." : "Timer sounds are off in Settings.");
     line.classList.toggle("unseen", !line.textContent);
@@ -338,7 +338,7 @@ export function watchTimer(app) {
 function finished(app, run) {
   const { time, short, about, lines } = resultOf(run);
   const dial = ring("ring-large ring-full");
-  dial.show({ left: 1, above: "Time", time, below: short });
+  dial.show({ left: 1, done: 1, above: "Time", time, below: short });
   const kept = () => Boolean(app.sessions.get(run.key));
   const keep = h("button", { type: "button", class: "button", onclick: save });
   const spoken = h("p", { class: "spoken", "aria-live": "polite" });

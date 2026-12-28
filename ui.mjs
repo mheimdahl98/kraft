@@ -29,20 +29,17 @@ export function figure(shape, category, size = "") {
 // The one of an exercise that was done, also when the exercise itself is gone.
 export const pictureOf = ({ exercises: list }, { exercise: id, category: painted }, size) => figure(list.has(id) ? list.get(id).figure : painted, painted, size);
 
-// The ring of a timer. show({ left: 0 to 1, time, below, above }) moves it.
-const RING = ["var(--ring-1)", "var(--ring-2)", "var(--ring-3)", "var(--ring-4)", "var(--ring-5)", "var(--ring-6)", "var(--ring-7)"];
-const capAt = (part) => {
-  const at = Math.min(5.999, Math.max(0, part * 6));
-  const i = Math.floor(at);
-  return `color-mix(in srgb, ${RING[i + 1]} ${Math.round((at - i) * 100)}%, ${RING[i]})`;
-};
+// The ring of a timer. show({ left: 0 to 1, time, below, above }) moves it. It goes from red to green as the time runs out;
+// "done" (0 to 1) says how green, for a ring that shows something else than time left.
 export function ring(look = "") {
   const [above, time, below] = [h("span", { class: "muted" }), h("span", { class: "ring-time" }), h("span", { class: "muted" })];
   const el = h("div", { class: `ring ${look}`, role: "timer" }, h("span", { class: "cap" }), above, time, below);
   const write = (part, text) => { if (part.textContent !== text) part.textContent = text; };
   return { el, show(now) {
     el.style.setProperty("--progress", now.left);
-    el.style.setProperty("--cap", capAt(now.left));
+    const done = (now.done ?? 1 - now.left) * 200;
+    el.style.setProperty("--early", `${Math.round(Math.min(100, done))}%`);
+    el.style.setProperty("--late", `${Math.round(Math.max(0, done - 100))}%`);
     write(above, now.above);
     write(time, now.time);
     el.classList.toggle("ring-hours", now.time.length > 5); // 1:06:40 would touch the ring
@@ -52,8 +49,12 @@ export function ring(look = "") {
 
 // These buttons just appeared under the thumb: a double tap meant for what was there before does nothing.
 export function settle(...parts) {
+  const held = parts.some((el) => el.contains(document.activeElement)) && document.activeElement;
   for (const el of parts) el.inert = true;
-  setTimeout(() => { for (const el of parts) el.inert = false; }, 700);
+  setTimeout(() => {
+    for (const el of parts) el.inert = false;
+    if (held && document.activeElement === document.body) held.focus({ preventScroll: true }); // the keyboard goes on where it was
+  }, 700);
 }
 
 // A row of buttons where one is chosen.
@@ -88,9 +89,11 @@ export function notSaved(what, error, again, done = "saved", safe = "Everything 
     : updated ? "Kraft was updated. Open it again, then make the change once more."
     : error?.name === "QuotaExceededError" ? "The phone is full. Free up some space, then try again."
       : "Try again. If it keeps happening, close Kraft and open it again.";
+  const title = `${what} is not ${done}`;
+  if ([...document.querySelectorAll("#not-saved")].some((el) => el.textContent === title)) return; // it already says so
   const close = () => sheet.close();
-  const sheet = h("dialog", { class: "sheet ask", "aria-labelledby": "not-saved", tabindex: "-1", onclose: () => sheet.remove() },
-    h("h2", { id: "not-saved" }, `${what} is not ${done}`),
+  const sheet = sheetOf({ class: "sheet ask", "aria-labelledby": "not-saved", onclose: () => sheet.remove() },
+    h("h2", { id: "not-saved" }, title),
     h("p", { class: "muted" }, `${why} ${safe}`),
     updated ? h("button", { type: "button", class: "button button-main", onclick: () => location.reload() }, "Open again")
       : h("button", { type: "button", class: "button button-main", onclick: () => { close(); again(); } }, "Try again"),
@@ -101,9 +104,14 @@ export function notSaved(what, error, again, done = "saved", safe = "Everything 
 }
 
 // Asks before something that can't be undone: what goes and what stays. "no" is the safe way out, nearest the thumb.
+// A panel that slides up from the bottom. Tap "Cancel" or the like to close it.
+export function sheetOf(attributes, ...parts) {
+  return h("dialog", { class: "sheet", tabindex: "-1", ...attributes }, h("div", { class: "sheet-panel" }, ...parts));
+}
+
 export function ask(title, text, yes, go, { look = "button-danger", no = "Keep it", noLook = "" } = {}) {
   const close = () => sheet.close();
-  const sheet = h("dialog", { class: "sheet ask", "aria-label": title, tabindex: "-1", onclose: () => sheet.remove() },
+  const sheet = sheetOf({ class: "sheet ask", "aria-label": title, onclose: () => sheet.remove() },
     h("h2", {}, title), h("p", { class: "muted" }, text),
     h("button", { type: "button", class: `button ${look}`, onclick: () => { close(); go(); } }, yes),
     h("button", { type: "button", class: `button ${noLook}`, onclick: close }, no));

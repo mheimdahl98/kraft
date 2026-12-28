@@ -8,6 +8,34 @@ export const STEPS = [
     for (const name of ["weights", "ticks"]) db.createObjectStore(name, { keyPath: "date" });
     db.createObjectStore("settings", { keyPath: "name" });
   },
+  // 2: every exercise has a work time (0 is none), and one that runs by itself is "run" instead of "hold".
+  (db, transaction) => {
+    const each = (name, change) => {
+      const store = transaction.objectStore(name);
+      store.getAll().onsuccess = ({ target }) => { for (const value of target.result) if (change(value)) store.put(value); };
+    };
+    const list = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === "object") : []);
+    each("programs", (program) => {
+      const plans = list(program.workouts).flatMap((w) => list(w.exercises));
+      for (const plan of plans) plan.work = 0;
+      return plans.length;
+    });
+    each("done", (session) => {
+      for (const entry of list(session.exercises)) {
+        entry.work = 0;
+        if (entry.asked) entry.asked.work = 0;
+      }
+      const { hold } = session;
+      delete session.hold;
+      session.run = null;
+      // One tap was one set then. If its time ran out meanwhile (5 seconds to get ready, for each side), that set is done.
+      const entry = hold && list(session.exercises).find((e) => e.id === hold.entry);
+      const set = entry?.sets?.[hold.set];
+      const end = set && hold.start + (5 + set.amount) * (entry.sides ? 2 : 1) * 1000;
+      if (end <= Date.now()) set.at = end;
+      return true;
+    });
+  },
 ];
 
 // "limit" is how long the phone gets to open the data, in ms. Changing old data over may take as long as it needs.

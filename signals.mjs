@@ -1,17 +1,33 @@
 // Beeps, and keeping the screen on.
 let audio;
+let stale = false; // after leaving Kraft, the phone may keep the old sound "running" without playing it
 // The phone only allows sound after a tap, so every tap makes sure it is ready.
 export function allowSound() {
-  audio ??= window.AudioContext && new AudioContext();
-  if (audio && audio.state !== "running") audio.resume().catch(() => {});
+  if (!window.AudioContext) return;
+  // Without this, an iPhone on silent mutes every beep. It also means that music in another app may pause.
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* an older iPhone */ }
+  if (stale) audio?.close?.().catch(() => {});
+  if (stale || !audio) audio = new AudioContext();
+  stale = false;
+  wake();
 }
+const wake = () => { if (audio && audio.state !== "running") audio.resume?.().catch(() => {}); };
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  stale = Boolean(audio);
+  wake();
+});
 // How high (Hz) and how long (s). Work starts high, rest starts low.
 const BEEPS = { count: [880, 0.12], go: [1175, 0.6], rest: [587, 0.6], end: [1175, 1.4] };
-export function beep(what) {
+export function beep(what, again = false) {
+  if (audio && audio.state !== "running" && !again) { // just made by a tap: it needs a moment
+    const asked = Date.now();
+    return audio.resume?.().then(() => { if (Date.now() - asked < 300) beep(what, true); }).catch(() => {});
+  }
   if (audio?.state !== "running") return;
   const [tone, volume, now, length] = [audio.createOscillator(), audio.createGain(), audio.currentTime, BEEPS[what][1]];
   tone.frequency.value = BEEPS[what][0];
-  volume.gain.setValueAtTime(0.4, now);
+  volume.gain.setValueAtTime(0.9, now);
   volume.gain.exponentialRampToValueAtTime(0.001, now + length);
   tone.connect(volume).connect(audio.destination);
   tone.start(now);

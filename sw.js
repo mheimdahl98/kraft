@@ -1,11 +1,11 @@
 // Keeps a copy of the whole app on the phone, so it opens without internet.
 // Between the lines: made by "npm run offline". Don't edit by hand.
 // ---
-const CACHE = "kraft-4387324e3f01";
+const CACHE = "kraft-1636540b913d";
 const FILES = {
-  "app.mjs": "sha256-KT2PhZ5A785BJ+uaQXsb5gr8EGRFXTbbK65KYI/Dg3A=",
-  "backup.mjs": "sha256-Eq8bt1iUsk77spT5AKH7BeUXymjK2SvzCPShPVTjs4E=",
-  "data.mjs": "sha256-m2GQIfztsuaqoKAOBuZ37UbZEMyalI9M8vZ/fh0kczg=",
+  "app.mjs": "sha256-P/EhSCYW1QKGLdHTOH3szpKQV40OcQIBI9YonmxA65s=",
+  "backup.mjs": "sha256-4TtO9LpPXYlA95usUuoaeX3j3470TH/tQP7iVFncxq0=",
+  "data.mjs": "sha256-cE7baRT3B3hY7qXpzux7Rf8UMUpDtfK/abi0jw5Z82M=",
   "drafts.mjs": "sha256-9UhvYNulK+BLGDN9E2RibJZxN0w3F52Buxum19Kcx3I=",
   "exercises.mjs": "sha256-z/V2IxaX7j9eSaWnRO00FlYoavQMDGC+dth3BGQusrI=",
   "fonts/google-sans-flex.woff2": "sha256-hZX7HCf39YGUxmQ5irWoZWRpQZgAD3zWe6dAiZHUpec=",
@@ -25,21 +25,21 @@ const FILES = {
   "kraft.webmanifest": "sha256-F1NIpi2P8E2JwV5QwdiQuv9dhROKG7sVRfVurHkius8=",
   "moving.mjs": "sha256-k0HHt4rJagrlsgZARWEzPjbKSm9OYrKfk2fi206Q1io=",
   "offline.mjs": "sha256-K9gf6JwAKD4/gfhLSvcGx+B3AoZPVHQsUpcKfWCJLZQ=",
-  "picker.mjs": "sha256-0stpsOWMrOvtCoFawNjBydIIYzyzZqClMo1SEfOY9AQ=",
-  "programs.mjs": "sha256-nXsi5ZgAETz1OUPIClrBxM+mkVvecDWsVjNrfk3DoeM=",
+  "picker.mjs": "sha256-JxXxMzNIiZ3+RtXnANcfmQ1O1k0JR2DIdcWE7iSS/IY=",
+  "programs.mjs": "sha256-nQehfh9ZLLW8OrxWUlYuf3QPWQcOlTbX+hDRIUWtWe0=",
   "screens/exercises.mjs": "sha256-sKV5CLmCRKR7rYy/zByf0KhLnKSP2uGIV6LKOzPInXA=",
   "screens/habit.mjs": "sha256-nR7NXJTBDDcHq4MaIlJifaEwEoNZcyFO+pCQGtoj9+Y=",
-  "screens/program.mjs": "sha256-Ct86GpnGqyeSxQtR5g8JUH6rR8lCoznAjjxByXGocOs=",
+  "screens/program.mjs": "sha256-LwRoY0r0Dd3nYquu2mQIIh4clYwXuSKRqSklSFH96dQ=",
   "screens/settings.mjs": "sha256-EOjklyfFALvUvzYic/lzR5r/R+LpPfBY3XFdpoiFRKU=",
-  "screens/timer.mjs": "sha256-+wWIES0ceGFKMVKnWaAMnImTloDdgLKFCXWamW4R5Z4=",
-  "screens/workout.mjs": "sha256-k7LikfII05pZr9BGlMdVLV7pBEyJpw+lcbNcPJpuLmA=",
-  "sessions.mjs": "sha256-HW9RYeaPK19JgiiCNtQJ7YphT+HcCT1VWLRkbMTha8k=",
+  "screens/timer.mjs": "sha256-CVqXD0bhnyu4UQVkIZH0hIYraiNjf2Cfsmg6HFbyY3w=",
+  "screens/workout.mjs": "sha256-jDAZJCXU/o6NV+RZlUEHsSCmXnsOIuBJ1a3YBfNqnq4=",
+  "sessions.mjs": "sha256-Rg7v834qNXDS4IScYmop94Rz2fG31DA1AJbOxh7XlmM=",
   "settings.mjs": "sha256-D2CHAA68cHthglbTrJGBAiMaK+0egRyLw59gnyojSdM=",
-  "signals.mjs": "sha256-YR+n67aShsuQCZupBjkLCdAXFOtL67gyqS2VnO7cOvE=",
-  "styles/components.css": "sha256-N9YelksO1DvdHTkCEmFdyIkjRXke0HT+MW7zclr81hg=",
+  "signals.mjs": "sha256-XIr+J6/mWXKX5d4kOoL8biDTQ2FgjoaKbWBmLGVhGas=",
+  "styles/components.css": "sha256-hH/FLcbb5S6/V0iY9Nd/UzpsofOb1yNvOCdopCssUk4=",
   "styles/tokens.css": "sha256-Hby59zDhNofYxBQFTwYDsQGW+2LNbqR+Y4a/lQQLbH8=",
   "timers.mjs": "sha256-x07fM3zUT3MG1gN2boLHsUS9lWLm4OH0RGhPAGW/MX4=",
-  "ui.mjs": "sha256-V16WkgVluLaGo6dq3k2XwFwfw7GJQETeUv2859ytNXg="
+  "ui.mjs": "sha256-4oQP0S5qym14XsbddX2FFGJtCU1bqftTMbk6gpMTP/k="
 };
 // ---
 
