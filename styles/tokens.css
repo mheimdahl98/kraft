@@ -1,0 +1,60 @@
+/* The only place colors and sizes are written. Explained in design/STYLE-GUIDE.md. */
+:root {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --surface: #121212;
+  --raised: #262626;
+  --line: #262626;
+  --control-line: #707070;
+  --text: #ffffff;
+  --text-muted: #a8a8a8;
+
+  --action-1: #d92662;
+  --action-2: #d6341c;
+  --select: #3d9bff;
+  --good: #2db56b;
+  --warm: #ffa028;
+  --danger: #ff8080;
+  --swapped: #ffd60a;
+  --skipped: #ff453a;
+  --on-color: #ffffff;
+
+  --blue: #1570cf;
+  --coral: #d13440;
+  --purple: #7b48bd;
+  --orange: #b8500f;
+  --green: #0b7d5c;
+
+  --figure: #4d4d4d;
+  --core: #ff6a4d;
+
+  --ring-1: #ff9a1f;
+  --ring-2: #ffd60a;
+  --ring-3: #34c759;
+  --ring-4: #00b8c4;
+  --ring-5: #0a84ff;
+  --ring-6: #bf5af2;
+  --ring-7: #ff4f81;
+
+  --font: "Google Sans Flex", ui-rounded, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --size-small: 0.8125rem;
+  --size-body: 1.0625rem;
+  --size-title: 1.75rem;
+  --size-timer: 2.5rem;
+  --size-timer-full: 4.5rem;
+  --weight-normal: 500;
+  --weight-strong: 600;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+
+  --radius-control: 0.75rem;
+  --radius-card: 1.25rem;
+  --radius-pill: 10rem;
+  --tap: 2.75rem;
+  --dot: 1.25rem;
+}

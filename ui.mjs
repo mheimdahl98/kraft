@@ -1,0 +1,137 @@
+// Small helpers to build screens from the shared parts.
+
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else el.setAttribute(key, value);
+  }
+  el.append(...children);
+  return el;
+}
+
+// The same for a drawing.
+export function svg(tag, props = {}, ...children) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(props)) el.setAttribute(key, value);
+  el.append(...children);
+  return el;
+}
+
+// The screen's name, with a link on the right to where you came from.
+export const heading = (name, back, href, ...before) => h("div", { class: "row" },
+  h("h1", {}, ...before.flatMap((el) => [el, " "]), name), h("a", { class: "link", href }, back));
+
+// A body shape with the trained part painted in its category's color.
+export function figure(shape, category, size = "") {
+  return svg("svg", { class: `figure ${size} paint-${category}`, "aria-hidden": "true" }, svg("use", { href: `icons/body.svg#${shape}` }));
+}
+// The one of an exercise that was done, also when the exercise itself is gone.
+export const pictureOf = ({ exercises: list }, { exercise: id, category: painted }, size) => figure(list.has(id) ? list.get(id).figure : painted, painted, size);
+
+// The ring of a timer. show({ left: 0 to 1, time, below, above }) moves it.
+const RING = ["var(--ring-1)", "var(--ring-2)", "var(--ring-3)", "var(--ring-4)", "var(--ring-5)", "var(--ring-6)", "var(--ring-7)"];
+const capAt = (part) => {
+  const at = Math.min(5.999, Math.max(0, part * 6));
+  const i = Math.floor(at);
+  return `color-mix(in srgb, ${RING[i + 1]} ${Math.round((at - i) * 100)}%, ${RING[i]})`;
+};
+export function ring(look = "") {
+  const [above, time, below] = [h("span", { class: "muted" }), h("span", { class: "ring-time" }), h("span", { class: "muted" })];
+  const el = h("div", { class: `ring ${look}`, role: "timer" }, h("span", { class: "cap" }), above, time, below);
+  const write = (part, text) => { if (part.textContent !== text) part.textContent = text; };
+  return { el, show(now) {
+    el.style.setProperty("--progress", now.left);
+    el.style.setProperty("--cap", capAt(now.left));
+    write(above, now.above);
+    write(time, now.time);
+    el.classList.toggle("ring-hours", now.time.length > 5); // 1:06:40 would touch the ring
+    write(below, now.below);
+  } };
+}
+
+// These buttons just appeared under the thumb: a double tap meant for what was there before does nothing.
+export function settle(...parts) {
+  for (const el of parts) el.inert = true;
+  setTimeout(() => { for (const el of parts) el.inert = false; }, 700);
+}
+
+// A row of buttons where one is chosen.
+export function choice(label, options, chosen, change) {
+  const group = h("div", { class: "segment segment-full", role: "group", "aria-label": label }, ...Object.entries(options).map(([value, text]) =>
+    h("button", { type: "button", "aria-pressed": value === chosen, onclick: ({ currentTarget }) => {
+      for (const button of group.children) button.setAttribute("aria-pressed", button === currentTarget);
+      change(value);
+    } }, text)));
+  return group;
+}
+
+// "28 December", with the year when it is another one.
+export const dayText = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(new Date(ms).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+export const chevron = () => h("span", { class: "icon icon-chevron-right" });
+export const linked = (name, below, href) => h("a", { class: "list-row", href }, h("span", {}, name, h("span", { class: "muted" }, below)), chevron());
+export const linkRow = (name, href) => h("a", { class: "list-row", href }, h("span", {}, name), h("span", { class: "icon icon-chevron-right" }));
+
+// Tells a screen reader that the problem line is about this field.
+export function markField(field, wrong) {
+  for (const [name, value] of [["aria-invalid", "true"], ["aria-describedby", "problem"]]) {
+    if (wrong) field.setAttribute(name, value);
+    else field.removeAttribute(name);
+  }
+}
+
+// Shown when something could not be saved. "what" starts the title: "Set 1" gives "Set 1 is not saved".
+export function notSaved(what, error, again, done = "saved", safe = "Everything saved before this is safe.") {
+  const behind = error?.name === "StaleError";
+  const updated = behind || error?.name === "VersionError"; // trying again can't help: this page is older than the data
+  const why = behind ? "Kraft is open in two places, and the other one is further. Open it again to go on from there."
+    : updated ? "Kraft was updated. Open it again, then make the change once more."
+    : error?.name === "QuotaExceededError" ? "The phone is full. Free up some space, then try again."
+      : "Try again. If it keeps happening, close Kraft and open it again.";
+  const close = () => sheet.close();
+  const sheet = h("dialog", { class: "sheet ask", "aria-labelledby": "not-saved", tabindex: "-1", onclose: () => sheet.remove() },
+    h("h2", { id: "not-saved" }, `${what} is not ${done}`),
+    h("p", { class: "muted" }, `${why} ${safe}`),
+    updated ? h("button", { type: "button", class: "button button-main", onclick: () => location.reload() }, "Open again")
+      : h("button", { type: "button", class: "button button-main", onclick: () => { close(); again(); } }, "Try again"),
+    h("button", { type: "button", class: "button", onclick: close }, "Not now"));
+  document.body.append(sheet);
+  sheet.showModal();
+  sheet.focus();
+}
+
+// Asks before something that can't be undone: what goes and what stays. "no" is the safe way out, nearest the thumb.
+export function ask(title, text, yes, go, { look = "button-danger", no = "Keep it", noLook = "" } = {}) {
+  const close = () => sheet.close();
+  const sheet = h("dialog", { class: "sheet ask", "aria-label": title, tabindex: "-1", onclose: () => sheet.remove() },
+    h("h2", {}, title), h("p", { class: "muted" }, text),
+    h("button", { type: "button", class: `button ${look}`, onclick: () => { close(); go(); } }, yes),
+    h("button", { type: "button", class: `button ${noLook}`, onclick: close }, no));
+  document.body.append(sheet);
+  sheet.showModal();
+  sheet.focus();
+}
+
+export function switchButton(label, on, change) {
+  const el = h("button", { type: "button", class: "switch", role: "switch", "aria-checked": on, onclick: () => {
+    const next = el.getAttribute("aria-checked") !== "true";
+    el.setAttribute("aria-checked", next);
+    change(next);
+  } }, label);
+  return el;
+}
+
+// A switch that is saved with every tap. If saving fails, it goes back and says so.
+export function settingSwitch(name, label, settings) {
+  async function save(on) {
+    el.setAttribute("aria-checked", on);
+    try {
+      await settings.set(name, on);
+    } catch (error) {
+      el.setAttribute("aria-checked", settings.get(name));
+      notSaved("Your choice", error, () => save(on));
+    }
+  }
+  const el = switchButton(label, settings.get(name), save);
+  return el;
+}

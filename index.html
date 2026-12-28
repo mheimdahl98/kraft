@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kraft">
+<title>Kraft</title>
+<link rel="manifest" href="kraft.webmanifest">
+<link rel="icon" href="icons/kraft-192.png">
+<link rel="apple-touch-icon" href="icons/kraft-180.png">
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/components.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<main class="screen" id="screen">
+  <h1 class="start-note">Kraft</h1>
+  <section class="card empty start-note"><h2>Kraft didn't start</h2><p class="muted">Your data is safe. Check your internet, then try again.</p></section>
+  <a class="button button-main start-note" href="./">Try again</a>
+</main>
+<nav class="tabs" aria-label="Main" hidden>
+  <a href="#workout"><svg class="tab-icon" aria-hidden="true"><use href="icons/tabs.svg#workout"/></svg>Workout</a>
+  <a href="#timer"><svg class="tab-icon" aria-hidden="true"><use href="icons/tabs.svg#timer"/></svg>Timer</a>
+  <a href="#habit"><svg class="tab-icon" aria-hidden="true"><use href="icons/tabs.svg#habit"/></svg>Habit</a>
+  <a href="#program"><svg class="tab-icon" aria-hidden="true"><use href="icons/tabs.svg#program"/></svg>Program</a>
+</nav>
+</body>
+</html>

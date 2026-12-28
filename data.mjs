@@ -1,0 +1,155 @@
+// Everything Kraft remembers, kept on the phone (IndexedDB).
+
+// One step per version of the data. Never change or remove a step that has been on the phone: add a new one, and a test
+// that opens data saved by the version before it.
+export const STEPS = [
+  (db) => {
+    for (const name of ["exercises", "programs", "done", "timers"]) db.createObjectStore(name, { keyPath: "id" });
+    for (const name of ["weights", "ticks"]) db.createObjectStore(name, { keyPath: "date" });
+    db.createObjectStore("settings", { keyPath: "name" });
+  },
+];
+
+// "limit" is how long the phone gets to open the data, in ms. Changing old data over may take as long as it needs.
+export function openData({ name = "kraft", steps = STEPS, limit = 6000 } = {}) {
+  let opening;
+  let closed; // everything is being replaced: other changes wait, and only go on when that failed
+
+  function connect() {
+    opening ??= new Promise((resolve, reject) => {
+      const request = indexedDB.open(name, steps.length);
+      let blocked = false;
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        reject(new DOMException("The data did not open in time", blocked ? "BlockedError" : "TimeoutError"));
+      }, limit);
+      request.onblocked = () => { blocked = true; };
+      request.onupgradeneeded = ({ oldVersion }) => {
+        if (late) return request.transaction.abort(); // the app gave up on this one: change nothing
+        clearTimeout(timer);
+        try {
+          for (const step of steps.slice(oldVersion)) step(request.result, request.transaction);
+        } catch (error) {
+          reject(error);
+          request.transaction.abort(); // the old data stays exactly as it was
+        }
+      };
+      request.onerror = () => {
+        clearTimeout(timer);
+        reject(request.error);
+      };
+      request.onsuccess = () => {
+        clearTimeout(timer);
+        const db = request.result;
+        if (late) return db.close();
+        db.onclose = () => { opening = undefined; };
+        db.onversionchange = () => { db.close(); opening = undefined; };
+        resolve(db);
+      };
+    }).catch((error) => {
+      opening = undefined;
+      throw error;
+    });
+    return opening;
+  }
+
+  // Resolves only once the phone has really saved the change.
+  // "store" is the name of one, or nothing for all of them at once.
+  async function run(store, mode, work, retry = true) {
+    let db = await connect();
+    while (closed && store && mode === "readwrite") {
+      await closed;
+      db = await connect();
+    }
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store ?? [...db.objectStoreNames], mode, { durability: "strict" });
+        let refused;
+        const request = work(store ? transaction.objectStore(store) : transaction, (error) => { refused = error; transaction.abort(); });
+        transaction.oncomplete = () => resolve(request?.result);
+        transaction.onabort = () => reject(refused ?? transaction.error);
+      });
+    } catch (error) {
+      // iPhones sometimes drop the connection while the app is in the background. Open it again, once.
+      if (!retry || !["InvalidStateError", "UnknownError"].includes(error?.name)) throw error;
+      db.close();
+      opening = undefined;
+      return run(store, mode, work, false);
+    }
+  }
+
+  return {
+    version: steps.length,
+    open: async () => { await connect(); },
+    // Everything as it is at one moment: { store name: [values] }
+    everything: async () => {
+      const found = {};
+      await run(undefined, "readonly", (all) => {
+        for (const name of all.objectStoreNames) all.objectStore(name).getAll().onsuccess = ({ target }) => { found[name] = target.result; };
+      });
+      return found;
+    },
+    // Everything goes, and this comes instead. If any of it fails, nothing has changed. After it, this page saves nothing more:
+    // it still shows what was here before, so load it again.
+    replaceAll: async (stores) => {
+      let open;
+      closed = new Promise((resolve) => { open = () => { closed = undefined; resolve(); }; });
+      await run(undefined, "readwrite", (all, refuse) => {
+        try {
+          for (const name of all.objectStoreNames) {
+            const store = all.objectStore(name);
+            store.clear();
+            for (const value of stores[name]) store.put(value);
+          }
+        } catch (error) {
+          refuse(error);
+        }
+      }).catch((error) => { open(); throw error; });
+    },
+    close: async () => { (await connect()).close(); opening = undefined; },
+    // Only for a database that was made to change old data over.
+    destroy: async () => {
+      (await connect()).close();
+      opening = undefined;
+      await new Promise((resolve) => { const request = indexedDB.deleteDatabase(name); request.onsuccess = request.onerror = request.onblocked = resolve; });
+    },
+    get: (store, key) => run(store, "readonly", (s) => s.get(key)),
+    all: (store) => run(store, "readonly", (s) => s.getAll()),
+    put: async (store, value) => { await run(store, "readwrite", (s) => s.put(value)); },
+    // Saves "value", or removes it when there is none, but only if "ours" agrees with what is on the phone at that moment.
+    // Otherwise another opened copy of Kraft changed it, and nothing is written.
+    replace: async (store, key, value, ours) => {
+      await run(store, "readwrite", (s, refuse) => {
+        const request = s.get(key);
+        request.onsuccess = () => {
+          if (!ours(request.result)) return refuse(new DOMException("Changed in another copy", "StaleError"));
+          try {
+            if (value) s.put(value);
+            else s.delete(key);
+          } catch (error) {
+            refuse(error);
+          }
+        };
+        return request;
+      });
+    },
+    // Changes one value as it is on the phone at that moment, and gives the new one.
+    change: async (store, key, work) => {
+      let next;
+      await run(store, "readwrite", (s, refuse) => {
+        const request = s.get(key);
+        request.onsuccess = () => {
+          try {
+            s.put(next = work(request.result));
+          } catch (error) {
+            refuse(error);
+          }
+        };
+        return request;
+      });
+      return next;
+    },
+    remove: async (store, key) => { await run(store, "readwrite", (s) => s.delete(key)); },
+  };
+}

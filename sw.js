@@ -1,0 +1,83 @@
+// Keeps a copy of the whole app on the phone, so it opens without internet.
+// Between the lines: made by "npm run offline". Don't edit by hand.
+// ---
+const CACHE = "kraft-4387324e3f01";
+const FILES = {
+  "app.mjs": "sha256-KT2PhZ5A785BJ+uaQXsb5gr8EGRFXTbbK65KYI/Dg3A=",
+  "backup.mjs": "sha256-Eq8bt1iUsk77spT5AKH7BeUXymjK2SvzCPShPVTjs4E=",
+  "data.mjs": "sha256-m2GQIfztsuaqoKAOBuZ37UbZEMyalI9M8vZ/fh0kczg=",
+  "drafts.mjs": "sha256-9UhvYNulK+BLGDN9E2RibJZxN0w3F52Buxum19Kcx3I=",
+  "exercises.mjs": "sha256-z/V2IxaX7j9eSaWnRO00FlYoavQMDGC+dth3BGQusrI=",
+  "fonts/google-sans-flex.woff2": "sha256-hZX7HCf39YGUxmQ5irWoZWRpQZgAD3zWe6dAiZHUpec=",
+  "forms.mjs": "sha256-hE73qgz8SxgMl5k2U6O+SaFobGqn0uJ0dO/vJhmZ5pw=",
+  "habits.mjs": "sha256-UdUsNjuo5gEAYBrKRx8xf7jTMP3jCQw+eZTxGdEKkpE=",
+  "icons/body.svg": "sha256-FeilqIJWHS0HDBE/Eqn5krBFMSAX98xBuhRg9RUnu8o=",
+  "icons/check.svg": "sha256-2DAEEddOeWPrlUm1dE8I85M4ZMf1+kIycJR89LYt+/s=",
+  "icons/chevron-right.svg": "sha256-g3M7tuA+HSD9JnTQakk2Qsjqbu92xE67Ijm57xfe3/c=",
+  "icons/cross.svg": "sha256-qG00/BgGLYwMRD7eo6QqDv+bSVeFLEZLii3n1OkbPE4=",
+  "icons/kraft-180.png": "sha256-3EDjXuqoT5P4E+/rOwz4g9JRpos9Xd8qdTIh+A3VeP0=",
+  "icons/kraft-192.png": "sha256-XziDScF07oR+H03Zc/lHbsf+qHnsJAa4yfr2aXdMoR0=",
+  "icons/kraft-512.png": "sha256-nH8iwWuJRvgKK7gh1ertxcC1lWiJnQMhBtA6+Gy9QXc=",
+  "icons/minus.svg": "sha256-ZCiFB12QW3olZyIpxe6ve0z+XR2hePGs0RldbpMuTu0=",
+  "icons/plus.svg": "sha256-nMSX1Mwes4z52q4Y9B/9waXiqEMdcCR7CFSXjzA/KNY=",
+  "icons/tabs.svg": "sha256-EX2isxs1UlwqZaGVjima8VpV3FaBd0V1yddHpyvUYKM=",
+  "./": "sha256-ubzQXAI3texcl2AAhlPYxOPGof14hDcuf1wZEtGZ+TQ=",
+  "kraft.webmanifest": "sha256-F1NIpi2P8E2JwV5QwdiQuv9dhROKG7sVRfVurHkius8=",
+  "moving.mjs": "sha256-k0HHt4rJagrlsgZARWEzPjbKSm9OYrKfk2fi206Q1io=",
+  "offline.mjs": "sha256-K9gf6JwAKD4/gfhLSvcGx+B3AoZPVHQsUpcKfWCJLZQ=",
+  "picker.mjs": "sha256-0stpsOWMrOvtCoFawNjBydIIYzyzZqClMo1SEfOY9AQ=",
+  "programs.mjs": "sha256-nXsi5ZgAETz1OUPIClrBxM+mkVvecDWsVjNrfk3DoeM=",
+  "screens/exercises.mjs": "sha256-sKV5CLmCRKR7rYy/zByf0KhLnKSP2uGIV6LKOzPInXA=",
+  "screens/habit.mjs": "sha256-nR7NXJTBDDcHq4MaIlJifaEwEoNZcyFO+pCQGtoj9+Y=",
+  "screens/program.mjs": "sha256-Ct86GpnGqyeSxQtR5g8JUH6rR8lCoznAjjxByXGocOs=",
+  "screens/settings.mjs": "sha256-EOjklyfFALvUvzYic/lzR5r/R+LpPfBY3XFdpoiFRKU=",
+  "screens/timer.mjs": "sha256-+wWIES0ceGFKMVKnWaAMnImTloDdgLKFCXWamW4R5Z4=",
+  "screens/workout.mjs": "sha256-k7LikfII05pZr9BGlMdVLV7pBEyJpw+lcbNcPJpuLmA=",
+  "sessions.mjs": "sha256-HW9RYeaPK19JgiiCNtQJ7YphT+HcCT1VWLRkbMTha8k=",
+  "settings.mjs": "sha256-D2CHAA68cHthglbTrJGBAiMaK+0egRyLw59gnyojSdM=",
+  "signals.mjs": "sha256-YR+n67aShsuQCZupBjkLCdAXFOtL67gyqS2VnO7cOvE=",
+  "styles/components.css": "sha256-N9YelksO1DvdHTkCEmFdyIkjRXke0HT+MW7zclr81hg=",
+  "styles/tokens.css": "sha256-Hby59zDhNofYxBQFTwYDsQGW+2LNbqR+Y4a/lQQLbH8=",
+  "timers.mjs": "sha256-x07fM3zUT3MG1gN2boLHsUS9lWLm4OH0RGhPAGW/MX4=",
+  "ui.mjs": "sha256-V16WkgVluLaGo6dq3k2XwFwfw7GJQETeUv2859ytNXg="
+};
+// ---
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(fill());
+});
+
+// Every file must match its fingerprint. If one doesn't, such as during a half-finished upload, nothing is stored and the
+// version already on the phone stays.
+async function fill() {
+  const cache = await caches.open(CACHE);
+  const missing = [];
+  for (const file of Object.keys(FILES)) if (!await cache.match(file)) missing.push(file);
+  await cache.addAll(missing.map((file) => new Request(file, { cache: "reload", integrity: FILES[file] })));
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data === "use") self.skipWaiting();
+  if (event.data === "refill") event.waitUntil(fill().catch(() => {})); // no internet: the next start tries again
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith("kraft-") && name !== CACHE) await caches.delete(name);
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const kept = await cache.match(request.mode === "navigate" ? "./" : request, { ignoreSearch: true });
+    if (!kept) return fetch(request);
+    // Safari may otherwise reuse a file from its memory right after an update, and run old and new files together.
+    const headers = new Headers(kept.headers);
+    headers.set("cache-control", "no-store");
+    return new Response(await kept.arrayBuffer(), { status: kept.status, headers });
+  })());
+});
