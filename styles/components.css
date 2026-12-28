@@ -270,6 +270,7 @@ html:has(.sheet[open]) { overflow: hidden; }
 .card > .switch { min-height: 3.75rem; }
 .stack > .switch { min-height: var(--tap); }
 .card:has(> .switch:first-child) { padding-block: var(--space-2); }
+.card:has(> .switch:first-child + .muted:last-child) { padding-bottom: var(--space-4); }
 .card > .switch + .list-row { min-height: 3.75rem; }
 .ring-full::after, .ring-full .cap { display: none; }
 /* Lists bring their own space, so the card adds little above and below them. */
@@ -345,6 +346,7 @@ h1:focus { outline: none; } /* focused by the app, not by the keyboard */
 .run-over { position: fixed; inset: 0; z-index: 3; overflow: hidden; }
 .run-full > :first-child { padding-inline: calc(var(--tap) + var(--space-2)); } /* room for Stop, always, so nothing moves on a pause */
 .run-full > .link { position: absolute; top: calc(var(--space-4) + env(safe-area-inset-top)); right: var(--space-4); }
+.run-full:has(.long-name) .ring-large { width: min(100%, 20rem, 48dvh - 4rem); } /* three lines of name */
 .run-controls { position: relative; }
 .run-controls .button { min-height: 3.25rem; } /* as high as Start, so it never jumps */
 .run-start { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--radius-pill); background: linear-gradient(100deg, var(--action-1), var(--action-2)); color: var(--on-color); font-weight: var(--weight-strong); pointer-events: none; }

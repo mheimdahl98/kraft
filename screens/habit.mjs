@@ -360,7 +360,7 @@ function add(app, day, [programId, workoutId]) {
   const workout = program?.workouts.find((w) => w.id === workoutId);
   if (!workout) return `${TAB}/day/${day}`;
   const last = app.sessions.done().findLast((s) => s.workout === workout.id);
-  const long = last ? Math.max(1, Math.round((last.end - last.start) / 60e3)) : minutes(workout, app.exercises.get);
+  const long = last ? Math.max(1, Math.round((last.end - last.start) / 60e3)) : minutes(workout, app.exercises.get, app.settings.get("work"));
   return form(app, day, "Add workout", () => app.sessions.forgotten(program, workout, day, long, Date.now()));
 }
 function fix(app, day, id) {

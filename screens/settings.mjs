@@ -1,6 +1,7 @@
 import { openWheels, KINDS } from "../picker.mjs";
 import { agoText, countsOf, damagedIn, fileName, lastWorkout, lossOf, makeBackup, putBack, readBackup } from "../backup.mjs";
 import { dropEveryDraft } from "../drafts.mjs";
+import { runAt, stopRun } from "../sessions.mjs";
 import { ask, chevron, dayText, h, heading, notSaved, settingSwitch } from "../ui.mjs";
 
 const HERE = "#habit/settings";
@@ -21,11 +22,28 @@ export function settings(app, [first]) {
       h("button", { type: "button", class: "button button-main", onclick: () => saveBackup(app, show) }, "Save a backup"),
       ...pick(app, "Restore from a file"),
       h("p", { class: "muted" }, "Everything is stored only on this phone. A backup is a file you keep in Files or iCloud Drive.")),
+    h("section", { class: "card stack" }, workSwitch(app),
+      h("p", { class: "muted", id: "work-time" }, "Start runs all sets of an exercise: work, rest, work. Off: no time limit, you tap when a set is done.")),
     h("section", { class: "card" },
       settingSwitch("sounds", "Timer sounds", saved),
       settingSwitch("remind", "Remind me to back up", saved),
       proteinRow(saved)),
   ];
+}
+
+// An exercise that runs meanwhile stops, and keeps the sets that are done.
+function workSwitch(app) {
+  const { sessions } = app;
+  const keep = () => sessions.save().catch((error) => notSaved("Your workout", error, keep));
+  const el = settingSwitch("work", "Work time", app.settings, () => {
+    const live = sessions.live();
+    const now = Date.now();
+    if (!live?.run || sessions.isOpen(runAt(live, now).entry) === live.run.open) return;
+    stopRun(live, now);
+    keep();
+  });
+  el.setAttribute("aria-describedby", "work-time");
+  return el;
 }
 
 // Save

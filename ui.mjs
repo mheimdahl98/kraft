@@ -130,11 +130,12 @@ export function switchButton(label, on, change) {
 }
 
 // A switch that is saved with every tap. If saving fails, it goes back and says so.
-export function settingSwitch(name, label, settings) {
+export function settingSwitch(name, label, settings, then) {
   async function save(on) {
     el.setAttribute("aria-checked", on);
     try {
       await settings.set(name, on);
+      then?.();
     } catch (error) {
       el.setAttribute("aria-checked", settings.get(name));
       notSaved("Your choice", error, () => save(on));

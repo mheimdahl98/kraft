@@ -2,7 +2,7 @@
 //
 // Session: { id, workout (id, or null when free), program, name, tone, start, end (ms, null while under way), day (of the start),
 //            rest: { end, length } or null, run or null, exercises: [entry] }
-//            run: { entry, kind ("ready", "work" or "rest"), set (being done, or just done while resting), side, start (of this kind), paused (when, or null), held (seconds of the first side) }
+//            run: { entry, kind ("ready", "work" or "rest"), set (being done, or just done while resting), side, start (of this kind), paused (when, or null), held (seconds of the first side), open (sets have no time limit) }
 //            timer: { short, lines } when it was a timer: then there are no exercises
 //            saved (a new id with every save: tells whether another opened copy changed it)
 // Entry:   { id, exercise (id), plan (id in Program, if it came from there), and a copy of its name, category, with and count; sets, different, rest (s), added, sides, work (s, 0 for none),
@@ -105,18 +105,17 @@ export function changeRest(session, by, now) {
 }
 
 // One tap runs a whole exercise: get ready, work (or hold), rest, work, until the last set. With "each side", once more for the
-// other side. Counted from saved times, so it is right after the phone was locked.
+// other side. Counted from saved times, so it is right after the phone was locked. When it is "open", a set lasts until you say so.
 
-export const runsItself = ({ count, work }) => count === "time" || work > 0;
 export const workOf = (entry, set) => (entry.count === "time" ? entry.sets[set].amount : entry.work);
 
-export function startRun(session, entry, now) {
+export function startRun(session, entry, now, open = false) {
   session.rest = null;
-  session.run = { entry: entry.id, kind: "ready", set: nextSet(entry), side: 1, start: now, paused: null, held: null };
+  session.run = { entry: entry.id, kind: "ready", set: nextSet(entry), side: 1, start: now, paused: null, held: null, open };
 }
 export function runAt({ run, exercises }, now) {
   const entry = exercises.find((e) => e.id === run.entry);
-  const length = run.kind === "ready" ? READY : run.kind === "rest" ? entry.rest : workOf(entry, run.set);
+  const length = run.kind === "ready" ? READY : run.kind === "rest" ? entry.rest : run.open ? Infinity : workOf(entry, run.set);
   const gone = ((run.paused ?? now) - run.start) / 1000;
   return { ...run, entry, length, gone, left: Math.min(length, Math.max(0, length - gone)) };
 }
@@ -150,7 +149,10 @@ export function moveRun(session, now) {
   }
   return began;
 }
-export function pauseRun({ run }, now) { run.paused ??= now; }
+// A set without a limit can't be paused: nothing counts down, and there would be no way to go on.
+export function pauseRun({ run }, now) {
+  if (!(run.open && run.kind === "work")) run.paused ??= now;
+}
 export function resumeRun({ run }, now) {
   run.start += now - run.paused;
   run.paused = null;
@@ -180,7 +182,7 @@ export function fitRun(session, now, just) {
   const { run } = session;
   if (!run) return;
   const entry = session.exercises.find((e) => e.id === run.entry);
-  if (!entry || entry.skipped || !runsItself(entry) || nextSet(entry) < 0) {
+  if (!entry || entry.skipped || nextSet(entry) < 0) {
     session.run = null;
     return;
   }
@@ -195,11 +197,16 @@ export function fitRun(session, now, just) {
   go(session, rests ? "rest" : "ready", now, { set: rests ? run.set : nextSet(entry), side: 1, held: null, paused });
 }
 // Another rest or work time, also while it counts. When more than the new time is gone already, that part ends now: without this, all
-// that "should" have happened since then would be logged too.
-export function setTimes(session, entry, times, now) {
+// that "should" have happened since then would be logged too. A set that gets a limit, or loses it, counts from the start again.
+export function setTimes(session, entry, times, now, open = false) {
   if (session?.run?.entry === entry.id) moveRun(session, now);
   Object.assign(entry, times);
   if (session?.run?.entry !== entry.id) return;
+  const { run } = session;
+  if (Boolean(run.open) !== open) {
+    run.open = open;
+    if (run.kind === "work") return void Object.assign(run, { start: now, paused: null });
+  }
   const { gone, length, paused } = runAt(session, now);
   if (gone > length) session.run.start = (paused ?? now) - length * 1000;
 }
@@ -317,6 +324,8 @@ export async function loadSessions(data, exercises, settings) {
 
   return {
     entryFor, before,
+    // Without a time limit for its sets: turned off for this exercise, or for all of them in Settings.
+    isOpen: ({ count, work }) => count !== "time" && !(settings.get("work") && work),
     lastTime: (id) => done.findLast((s) => s.exercises.some((e) => e.exercise === id && e.sets.length))?.start,
     // A note stays with the exercise, whatever happens to the workout.
     note: (id) => settings.get(`note ${id}`) ?? "",
@@ -367,7 +376,7 @@ export async function loadSessions(data, exercises, settings) {
       if (!lastEntry(exercise.id) && exercise.count === entry.count) for (const s of own.sets) s.amount = todo[0]?.amount ?? s.amount;
       setSetCount(own, Math.max(1, todo.length));
       own.rest = entry.rest;
-      if (own.count !== "time" && !lastEntry(exercise.id)) own.work = entry.work;
+      if (own.count !== "time" && entry.count !== "time" && !lastEntry(exercise.id)) own.work = entry.work;
       const first = entry.instead ?? entry.name;
       if (first !== own.name) own.instead = first;
       const part = ticked(entry);

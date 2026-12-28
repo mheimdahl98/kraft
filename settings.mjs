@@ -1,5 +1,5 @@
 // The choices in Settings, read once at the start.
-export const DEFAULTS = { sounds: true, remind: true, protein: 1.6 /* backup: when the last one was saved, ms */ };
+export const DEFAULTS = { work: true, sounds: true, remind: true, protein: 1.6 /* backup: when the last one was saved, ms */ };
 
 export async function loadSettings(data) {
   const values = { ...DEFAULTS };

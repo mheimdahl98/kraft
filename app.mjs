@@ -1,7 +1,7 @@
 import { openData } from "./data.mjs";
 import { keepOffline, useNewVersion } from "./offline.mjs";
 import { loadExercises } from "./exercises.mjs";
-import { dropEveryDraft, keepDrafts } from "./drafts.mjs";
+import { dropEveryDraft, keepDrafts, updateDrafts } from "./drafts.mjs";
 import { loadPrograms } from "./programs.mjs";
 import { programScreen } from "./screens/program.mjs";
 import { clearLeftovers } from "./backup.mjs";
@@ -93,6 +93,7 @@ try {
   const data = openData();
   const settings = await loadSettings(data);
   const exercises = await loadExercises(data);
+  updateDrafts((id) => exercises.get(id).count === "time");
   start({ data, settings, exercises, habits: await loadHabits(data), programs: await loadPrograms(data, settings), timers: await loadTimers(data), sessions: await loadSessions(data, exercises, settings) });
   clearLeftovers();
   navigator.storage?.persist?.(); // asks the phone to never clear the data by itself

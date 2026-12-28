@@ -4,7 +4,7 @@
 // Program: { id, name, workouts: [workout] }      Which one is in use is the setting "program".
 // Workout: { id, name, tone, exercises: [plan] }
 // Plan:    { id, exercise (its id), sets: [reps or seconds, one per set], different, rest (seconds), added, sides,
-//            work (seconds of work for each set of reps, 0 to tick them yourself) }
+//            work (seconds of work for each set of reps, 0 for no limit: you say when a set is done) }
 
 export const LONGEST_NAME = 40;
 const TONES = ["blue", "coral", "purple", "orange", "green"];
@@ -20,7 +20,7 @@ export function nextTone({ workouts }) {
 export const newWorkout = (program) => ({ id: crypto.randomUUID(), name: "", tone: nextTone(program), exercises: [] });
 
 export const newPlan = ({ id, count, added, sides }) => ({
-  id: crypto.randomUUID(), exercise: id, sets: Array(3).fill(count === "time" ? 30 : 10), different: false, rest: 90, added, sides, work: 0,
+  id: crypto.randomUUID(), exercise: id, sets: Array(3).fill(count === "time" ? 30 : 10), different: false, rest: 90, added, sides, work: count === "time" ? 0 : 40,
 });
 
 // "Pull day" becomes "Pull day 2", or the next number that is free.
@@ -51,18 +51,18 @@ export const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 export const longClock = (s) => (s < 3600 ? clock(s) : `${Math.floor(s / 3600)}:${clock(s % 3600).padStart(5, "0")}`);
 export const some = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-// "BW + weight, 3 × 6, rest 2:30"
-export function describe({ sets, different, rest, added, sides, work }, { count }) {
+// "BW + weight, 3 × 6, rest 2:30". "timed" is the setting for work times. The time stays on one line with its word.
+export function describe({ sets, different, rest, added, sides, work }, { count }, timed = true) {
   const unit = count === "time" ? " s" : "";
   const target = different ? `${sets.join(", ")}${unit || " reps"}` : `${sets.length} × ${sets[0]}${unit}`;
-  return [added && "BW + weight", target, sides && "each side", work && `${clock(work)} work`, rest ? `rest ${clock(rest)}` : "no rest"].filter(Boolean).join(", ");
+  return [added && "BW + weight", target, sides && "each side", timed && work && `${clock(work)}\u00a0work`, rest ? `rest\u00a0${clock(rest)}` : "no rest"].filter(Boolean).join(", ");
 }
 
 // A guess: 4 seconds a rep, the rests, and 2 minutes to get ready for each exercise. To the nearest 5 minutes.
-export function minutes({ exercises }, exerciseOf) {
+export function minutes({ exercises }, exerciseOf, timed = true) {
   const seconds = exercises.reduce((sum, { exercise, sets, rest, sides, work }) => {
     const each = (exerciseOf(exercise).count === "time" ? 1 : 4) * (sides ? 2 : 1);
-    return sum + 120 + sets.reduce((all, n) => all + (work ? work * (sides ? 2 : 1) : n * each) + rest, 0);
+    return sum + 120 + sets.reduce((all, n) => all + (timed && work ? work * (sides ? 2 : 1) : n * each) + rest, 0);
   }, 0);
   return Math.max(5, Math.round(seconds / 300) * 5);
 }

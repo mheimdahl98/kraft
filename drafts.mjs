@@ -22,6 +22,22 @@ function drop(gone) {
   for (const address of Object.keys(drafts)) if (gone(address)) delete drafts[address];
   keepDrafts();
 }
+// Drafts are not in the data, so its steps don't reach them. Those from before exercises had 40 seconds of work get it here, once.
+export function updateDrafts(isHold) {
+  const MADE = `${KEY}-version`;
+  const change = (value) => {
+    if (!value || typeof value !== "object") return;
+    if (typeof value.exercise === "string" && Array.isArray(value.sets) && !isHold(value.exercise)) value.work ||= 40;
+    Object.values(value).forEach(change);
+  };
+  try {
+    if (Number(localStorage.getItem(MADE)) >= 3) return;
+    change(drafts);
+    localStorage.setItem(KEY, JSON.stringify(drafts));
+    localStorage.setItem(MADE, "3");
+  } catch { /* the phone is full: next time */ }
+}
+
 // Only this screen. Half-finished screens under it, such as a new workout in a program, keep waiting.
 export const dropDraft = (address) => drop((key) => key === address);
 // This screen and everything under it.

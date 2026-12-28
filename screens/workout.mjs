@@ -13,7 +13,7 @@ import { ordered } from "../moving.mjs";
 import { limit, numberRow, openWheels } from "../picker.mjs";
 import { clock, describe, longClock, minutes, newProgram, newWorkout, some } from "../programs.mjs";
 import { asPlan, bestOf, changeRest, correctSet, doneWords, endWork, fitRun, setTimes, isDone, isSettled, lastWords, loadKind, loadText, loadWords, moveRun, nextSet, pauseRun, restLeft, resumeRun,
-  runAt, runsItself, setDifferent, setNumbers, setSetCount, skipRunRest, startRest, startRun, stopRun, ticked, tickSet, workOf } from "../sessions.mjs";
+  runAt, setDifferent, setNumbers, setSetCount, skipRunRest, startRest, startRun, stopRun, ticked, tickSet, workOf } from "../sessions.mjs";
 import { allowSound, beep, keepAwake, whileShown } from "../signals.mjs";
 import { ask, chevron, choice, dayText, figure, h, heading, linked, notSaved, pictureOf, ring, settle, sheetOf, switchButton } from "../ui.mjs";
 import { category, clearSearch, exercises, newExercise, WITH } from "./exercises.mjs";
@@ -120,7 +120,7 @@ function entryRow(app, entry) {
   const instead = entry.instead ? `Instead of ${entry.instead}, ` : "";
   const [about, mark] = entry.skipped ? ["Skipped", dot("Skipped")]
     : isDone(entry) ? [`${instead}${doneWords(entry)}${entry.sides ? ", each side" : ""}`, dot("Done")]
-      : [instead + (ticked(entry).length ? `${ticked(entry).length} of ${some(entry.sets.length, "set")} done` : describe(asPlan(entry), entry)), entry.instead ? dot("Swapped") : chevron()];
+      : [instead + (ticked(entry).length ? `${ticked(entry).length} of ${some(entry.sets.length, "set")} done` : describe(asPlan(entry), entry, app.settings.get("work"))), entry.instead ? dot("Swapped") : chevron()];
   const below = h("span", { class: "muted" }, about);
   if (app.sessions.live()?.run?.entry === entry.id) whileShown(below, () => { below.textContent = `${ticked(entry).length} of ${some(entry.sets.length, "set")} done`; });
   return h("a", { class: `list-row${entry.skipped ? " list-skipped" : ""}`, href: at(entry), "data-id": entry.id, draggable: "false", "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown" },
@@ -147,7 +147,7 @@ function tab(app) {
     ];
   }
   const next = sessions.nextIn(program);
-  const size = (w) => `${some(w.exercises.length, "exercise")}, about ${minutes(w, list.get)} min`;
+  const size = (w) => `${some(w.exercises.length, "exercise")}, about ${minutes(w, list.get, app.settings.get("work"))} min`;
   const open = (w) => `${TAB}/open/${program.id}/${w.id}`;
   return [
     h("h1", {}, "Workout"),
@@ -174,11 +174,11 @@ export function openWorkout(app, program, workout, address, back) {
   const session = live ? undefined : sessions.prepare(program, workout, address);
   const rows = session ? session.exercises.map((e) => entryRow(app, e)) : workout.exercises.map((plan) => {
     const known = app.exercises.get(plan.exercise);
-    return h("div", { class: "list-row list-plain" }, figure(known.figure, known.category), h("span", {}, known.name, h("span", { class: "muted" }, describe(plan, known))));
+    return h("div", { class: "list-row list-plain" }, figure(known.figure, known.category), h("span", {}, known.name, h("span", { class: "muted" }, describe(plan, known, app.settings.get("work")))));
   });
   return [
     heading(workout.name, "Back", back),
-    h("p", { class: "muted" }, `${some(workout.exercises.length, "exercise")}, about ${minutes(workout, app.exercises.get)} min.${last ? ` Last done ${dayText(last)}.` : ""}${live ? ` Finish ${live.name} before you start this one.` : ""}`),
+    h("p", { class: "muted" }, `${some(workout.exercises.length, "exercise")}, about ${minutes(workout, app.exercises.get, app.settings.get("work"))} min.${last ? ` Last done ${dayText(last)}.` : ""}${live ? ` Finish ${live.name} before you start this one.` : ""}`),
     live ? h("a", { class: "button button-main", href: NOW }, `Back to ${live.name}`)
       : h("button", { type: "button", class: "button button-main", onclick: () => start(app) }, "Start workout"),
     h("section", { class: "card", "aria-label": "Exercises" }, ...rows),
@@ -241,7 +241,7 @@ function running(app) {
 
 // One exercise
 
-const STEP = { hold: 1, work: 5, rest: 15, idle: 15 }; // seconds, on the buttons beside the ring
+const STEP = { hold: 1, work: 5, rest: 15, open: 15 }; // seconds, on the buttons beside the ring
 
 // While it runs by itself this is one screen in two sizes: the exercise with a small ring, and a full screen it grows into under your
 // finger. Only one of them is in the page, except while it moves.
@@ -249,6 +249,7 @@ function exercise(app, entry, back, grown = false) {
   const { sessions } = app;
   const isRunning = () => sessions.live()?.run?.entry === entry.id;
   const timed = entry.count === "time";
+  const isOpen = () => sessions.isOpen(entry);
   const load = loadKind(entry);
   const before = sessions.before(entry.exercise, sessions.current().workout, entry.plan);
   const title = heading(entry.name, "Back", back, pictureOf(app, entry));
@@ -265,11 +266,8 @@ function exercise(app, entry, back, grown = false) {
   const low = h("div", { class: "running-actions run-controls" });
   function show() {
     const held = body.contains(document.activeElement) && document.activeElement.dataset.name;
-    const itself = runsItself(entry);
-    const working = entry.started || itself;
-    if (working) ringPart ??= timer();
-    const parts = working ? [ringPart, ...(itself && !isDone(entry) ? [low] : []), timed ? holdCard() : setsCard()]
-      : [beforeCard(), button("start", "button button-main", `Start ${entry.name}`, begin)];
+    ringPart ??= timer();
+    const parts = [ringPart, ...(isDone(entry) ? [] : [low]), timed ? holdCard() : setsCard()];
     if (!isRunning()) low.replaceChildren(startButton());
     body.replaceChildren(...parts, ...(isDone(entry) ? [] : [h("div", { class: "running-actions" },
       h("a", { class: "button", href: at(entry, "swap") }, "Swap exercise"), ...(entry.skipped ? [] : [button("skip", "button", "Skip exercise", skip)]))]));
@@ -296,12 +294,6 @@ function exercise(app, entry, back, grown = false) {
   function alone() {
     const live = sessions.live();
     if (live.run && !isRunning()) stopRun(live, Date.now());
-  }
-  function begin() {
-    wake();
-    changed("The start");
-    scrollTo(0, 0);
-    spot(`tick ${nextSet(entry)}`).focus({ preventScroll: true });
   }
   function skip() {
     if (isRunning()) stopRun(sessions.live(), Date.now());
@@ -335,7 +327,7 @@ function exercise(app, entry, back, grown = false) {
     const set = nextSet(entry);
     if (load === "kg" && entry.sets[set].kg === null) return numbers(entry.different ? set : undefined, startSets);
     wake();
-    startRun(sessions.live(), entry, Date.now());
+    startRun(sessions.live(), entry, Date.now(), isOpen());
     sessions.save().catch(() => {}); // saved again, and checked, when a set is logged
     startTop = low.getBoundingClientRect().top;
     shown = undefined;
@@ -369,10 +361,10 @@ function exercise(app, entry, back, grown = false) {
   }
   const same = () => h("div", { class: "fields" }, ...fields(undefined, "field-tile"));
   const narrow = load === "none" ? " set-row-one" : "";
-  const each = (ticks) => h("div", {},
-    h("div", { class: `set-row set-head muted${narrow}${ticks ? "" : " set-row-plain"}`, "aria-hidden": "true" }, ...["Set", ...(load === "none" ? [] : [load === "kg" ? "Kg" : "BW"]), "Reps", ...(ticks ? [""] : [])].map((t) => h("span", {}, t))),
-    ...entry.sets.map((set, i) => h("div", { class: `set-row${narrow}${ticks ? "" : " set-row-plain"} set-${ticks ? stateOf(i) : "todo"}` }, h("span", {}, String(i + 1)), ...fields(i, ""),
-      ...(ticks ? [button(`tick ${i}`, "check", h("span", { class: "dot" }), () => tick(i), { "aria-label": `Set ${i + 1} done`, "aria-pressed": Boolean(set.at) })] : []))));
+  const each = () => h("div", {},
+    h("div", { class: `set-row set-head muted${narrow}`, "aria-hidden": "true" }, ...["Set", ...(load === "none" ? [] : [load === "kg" ? "Kg" : "BW"]), "Reps", ""].map((t) => h("span", {}, t))),
+    ...entry.sets.map((set, i) => h("div", { class: `set-row${narrow} set-${stateOf(i)}` }, h("span", {}, String(i + 1)), ...fields(i, ""),
+      button(`tick ${i}`, "check", h("span", { class: "dot" }), () => tick(i), { "aria-label": `Set ${i + 1} done`, "aria-pressed": Boolean(set.at) }))));
   const stateOf = (i) => (entry.sets[i].at ? "done" : i === nextSet(entry) ? "next" : "todo");
   const chips = () => h("div", { class: "set-chips", role: "group", "aria-label": "Sets" }, ...entry.sets.map((set, i) =>
     button(`tick ${i}`, `set-chip set-${stateOf(i)}`, stateOf(i) === "todo" ? String(i + 1) : h("span", { class: "dot" }), () => tick(i), { "aria-label": `Set ${i + 1} done`, "aria-pressed": Boolean(set.at) })));
@@ -389,12 +381,11 @@ function exercise(app, entry, back, grown = false) {
       ...(note ? [h("p", { class: "muted" }, `Note: ${note}`)] : []),
     ];
   }
-  const skippedLine = () => (entry.skipped ? [h("p", { class: "muted" }, `Skipped. ${timed ? "Start a hold" : entry.work ? "Tap Start" : entry.started ? "Tick a set" : "Start it"} to do it after all.`)] : []);
-  const beforeCard = () => h("section", { class: "card stack" }, top(planned()), ...skippedLine(), entry.different ? each(false) : same(), ...words());
+  const skippedLine = () => (entry.skipped ? [h("p", { class: "muted" }, `Skipped. ${timed ? "Start a hold" : "Tap Start"} to do it after all.`)] : []);
   const holdCard = () => h("section", { class: "card stack" }, top(planned()), ...skippedLine(), ...(load === "none" ? [] : [same()]), chips(), ...words());
   const setsCard = () => h("section", { class: "card stack" },
     top(`Set ${nextSet(entry) < 0 ? entry.sets.length : nextSet(entry) + 1} of ${entry.sets.length}${entry.sides ? ", each side" : ""}`), ...skippedLine(),
-    ...(entry.different ? [each(true)] : [same(), chips()]),
+    ...(entry.different ? [each()] : [same(), chips()]),
     button("add", "button button-quiet", [h("span", { class: "icon icon-plus" }), " Add set"], () => { setSetCount(entry, entry.sets.length + 1); changed(); }),
     different(),
     ...words());
@@ -410,8 +401,7 @@ function exercise(app, entry, back, grown = false) {
     const dial = ring();
     const shorter = h("button", { type: "button", class: "button button-round" });
     const longer = h("button", { type: "button", class: "button button-round" });
-    const below = h("button", { type: "button", class: "button" });
-    const box = h("section", { class: "resting", "aria-label": `${timed ? "Hold and rest" : entry.work ? "Work and rest" : "Rest"} timer, ${entry.name}` }, h("div", { class: "row" }, shorter, dial.el, longer), below);
+    const box = h("section", { class: "resting", "aria-label": `${timed ? "Hold and rest" : isOpen() ? "Rest" : "Work and rest"} timer, ${entry.name}` }, h("div", { class: "row" }, shorter, dial.el, longer));
     const resting = () => restLeft(sessions.live() ?? {}, Date.now());
     const tip = h("p", { class: "muted swipe-tip" }, "Swipe up for full screen");
     box.append(tip);
@@ -419,11 +409,10 @@ function exercise(app, entry, back, grown = false) {
     let mode;
     function draw() {
       const left = resting();
-      const now = isRunning() ? "run" : left ? "rest" : timed ? "hold" : entry.work ? "work" : "idle";
+      const now = isRunning() ? "run" : left ? "rest" : timed ? "hold" : isOpen() ? "open" : "work";
       if (now !== mode) {
         mode = now;
-        dial.el.className = `ring ${{ run: "", rest: "ring-rest", hold: "ring-full ring-rest", work: "ring-full ring-rest", idle: "ring-idle" }[now]}`;
-        for (const el of [shorter, longer]) el.classList.toggle("unseen", now === "run");
+        dial.el.className = `ring ${{ run: "", rest: "ring-rest", hold: "ring-full ring-rest", work: "ring-full ring-rest", open: "ring-full ring-rest" }[now]}`;
         tip.hidden = now !== "run";
         tap.hidden = now !== "run";
         const by = STEP[now] ?? 0;
@@ -431,17 +420,17 @@ function exercise(app, entry, back, grown = false) {
           el.textContent = `${sign}${by} s`;
           el.setAttribute("aria-label", `${{ hold: "Hold", work: "Work" }[now] ?? "Rest"}, ${by} s ${word}`);
         }
-        below.textContent = left ? "Skip rest" : "Start rest";
       }
-      below.hidden = now === "run" || now === "hold" || now === "work" || (now === "idle" && !entry.rest);
+      const over = now !== "run" && now !== "rest" && isDone(entry); // nothing left to set a time for
+      for (const el of [shorter, longer]) el.classList.toggle("unseen", now === "run" || over);
       const set = setOf();
       if (now === "run") turn(dial, runAt(sessions.live(), Date.now()));
       else if (now === "rest") {
         const { length } = sessions.live().rest;
         dial.show({ left: left / length, above: "Rest", time: clock(Math.ceil(left)), below: `of ${clock(length)}` });
-      } else if (now === "hold") dial.show({ left: 1, above: "Hold", time: clock(set.amount), below: `Set ${entry.sets.indexOf(set) + 1} of ${entry.sets.length}` });
-      else if (now === "work") dial.show({ left: 1, above: "Work", time: clock(entry.work), below: `${some(entry.sets.length, "set")}, ${entry.rest ? `rest ${clock(entry.rest)}` : "no rest"}` });
-      else dial.show({ left: 0, above: "Rest", time: entry.rest ? clock(entry.rest) : "None", below: "after this set" });
+      } else if (now === "hold") dial.show({ left: 1, above: "Hold", time: clock(set.amount), below: over ? "All sets done" : `Set ${entry.sets.indexOf(set) + 1} of ${entry.sets.length}` });
+      else if (now === "work") dial.show({ left: 1, above: "Work", time: clock(entry.work), below: over ? "All sets done" : `${some(entry.sets.length, "set")}, ${entry.rest ? `rest ${clock(entry.rest)}` : "no rest"}` });
+      else dial.show({ left: 1, above: "Rest", time: entry.rest ? clock(entry.rest) : "None", below: over ? "All sets done" : "after each set" });
     }
     const move = (sign) => () => {
       if (mode === "run") return;
@@ -455,16 +444,6 @@ function exercise(app, entry, back, grown = false) {
     };
     shorter.addEventListener("click", move(-1));
     longer.addEventListener("click", move(1));
-    below.addEventListener("click", () => {
-      if (resting()) sessions.live().rest = null;
-      else {
-        alone();
-        startRest(sessions.live(), entry.rest, Date.now());
-      }
-      draw();
-      if (below.hidden) spot("start").focus({ preventScroll: true });
-      keep(app, "Your change");
-    });
     drawRing = draw;
     draw();
     return box;
@@ -486,13 +465,13 @@ function exercise(app, entry, back, grown = false) {
     const sheet = sheetOf({ "aria-label": "Edit exercise", onclose: () => { sheet.remove(); spot("edit").focus({ preventScroll: true }); } },
       h("div", { class: "row" }, h("h2", {}, "Edit exercise"), h("button", { type: "button", class: "link", onclick: close }, "Cancel")),
       h("div", {}, numberRow("count", "Sets", count, (n) => { count = n; }, { steps: true, least: Math.max(1, ticked(entry).length) }),
-        ...(timed ? [] : [numberRow("time", "Work time", work, (s) => { work = s; })]), numberRow("time", "Rest", rest, (s) => { rest = s; })),
+        ...(timed || !app.settings.get("work") ? [] : [numberRow("time", "Work time", work, (s) => { work = s; })]), numberRow("time", "Rest", rest, (s) => { rest = s; })),
       h("label", { class: "label" }, h("span", { class: "muted" }, "Note"), note),
       h("button", { type: "button", class: "button button-main", onclick: () => {
         const was = isDone(entry);
         close();
         setSetCount(entry, count);
-        setTimes(sessions.live(), entry, { rest, work }, Date.now());
+        setTimes(sessions.live(), entry, { rest, work }, Date.now(), sessions.isOpen({ ...entry, work }));
         ringPart = undefined;
         const words = note.value.trim();
         if (words !== sessions.note(entry.exercise)) saveNote(words);
@@ -513,7 +492,7 @@ function exercise(app, entry, back, grown = false) {
   const middle = h("div", { class: "run-middle" });
   const high = h("div", { class: "running-actions run-controls" });
   const stopLink = h("button", { type: "button", class: "link", onclick: stop }, "Stop");
-  const full = h("section", { class: "screen running run-full", "aria-label": "Full screen" }, h("div", {}, h("h1", {}, entry.name), where), large.el, middle, high, stopLink);
+  const full = h("section", { class: "screen running run-full", "aria-label": "Full screen" }, h("div", {}, h("h1", { class: entry.name.length > 26 ? "long-name" : "" }, entry.name), where), large.el, middle, high, stopLink);
   touchRing(large.el, 0);
 
   // Every tap: first on to where it is by now, then the change, and saved.
@@ -532,9 +511,11 @@ function exercise(app, entry, back, grown = false) {
       return keep(app, "Your change");
     };
   }
-  // One button. Only a pause makes it two.
-  function controls({ kind, paused, gone }) {
+  // One button. Only a pause makes it two. A set without a limit has nothing to pause: you say when it is done.
+  function controls(now) {
+    const { kind, paused, gone, side } = now;
     const make = (text, onclick, look = "") => button(text, `button ${look}`, text, onclick);
+    if (isEndless(now)) return [make(entry.sides && side === 1 ? "Side done" : "Set done", act(endWork), "button-main")];
     if (!paused) return [make("Pause", act(pauseRun, true))];
     const early = kind === "work" && !(timed && gone < 1); // a hold of no second has nothing to log
     return [...(early ? [make("Done early", act(endWork))] : kind === "rest" ? [make("Skip rest", act(skipRunRest))] : []),
@@ -553,11 +534,11 @@ function exercise(app, entry, back, grown = false) {
       if (isDone(entry)) leave(app);
     });
   }
-  function runWords({ kind, set, side }) {
+  function runWords({ kind, set, side, open }) {
     const rest = entry.rest ? `Then rest ${clock(entry.rest)}` : "No rest";
     const last = entry.sets.every((s, i) => i === set || s.at);
     const load = loadWords(entry, entry.sets[set]);
-    const next = kind === "ready" ? `Then ${clock(workOf(entry, set))} of ${timed ? "holding" : "work"}` : entry.sides && side === 1 ? "Then switch sides" : last ? "Last set" : rest;
+    const next = kind === "ready" ? open ? `Then ${side === 2 ? "side 2" : "your set"}, no time limit` : `Then ${clock(workOf(entry, set))} of ${timed ? "holding" : "work"}` : entry.sides && side === 1 ? "Then switch sides" : last ? "Last set" : rest;
     const big = timed ? load : lastWords(entry, [entry.sets[set]]);
     return [...(big ? [h("p", { class: "big" }, big)] : []), h("p", { class: "muted" }, next)];
   }
@@ -597,7 +578,7 @@ function exercise(app, entry, back, grown = false) {
     where.textContent = now.kind === "rest" ? `Next: set ${nextSet(entry) + 1} ${of}` : `Set ${now.set + 1} ${of}${entry.sides ? `, side ${now.side} of 2` : ""}`;
     if (!first) spoken.textContent = `${now.paused ? "Paused" : face(now).above}. ${where.textContent}`;
     middle.replaceChildren(...(now.kind === "rest" ? doneCard(now.set) : runWords(now)));
-    stopLink.hidden = !now.paused;
+    stopLink.hidden = !now.paused && !isEndless(now);
     red = undefined; // goes with the old buttons
     high.classList.remove("run-early");
     for (const row of [low, high]) {
@@ -791,11 +772,14 @@ function changeOf(entry, [...values]) {
   return change;
 }
 
+const isEndless = ({ kind, open }) => kind === "work" && open;
 // What the ring says while an exercise runs by itself.
-const face = ({ entry, kind, side, paused, left, length }) => ({ left: length ? left / length : 0, time: clock(Math.ceil(left)), below: paused ? "Paused" : `of ${clock(length)}`,
+const face = (now) => (isEndless(now) ? { left: 1, done: 1, above: "Work", time: longClock(Math.max(0, Math.floor(now.gone))), below: "no limit" } : timedFace(now));
+const timedFace = ({ entry, kind, side, paused, left, length }) => ({ left: length ? left / length : 0, time: clock(Math.ceil(left)), below: paused ? "Paused" : `of ${clock(length)}`,
   above: kind === "rest" ? "Rest" : kind === "work" ? (entry.count === "time" ? "Hold" : "Work") : side === 2 ? "Switch sides" : "Get ready" });
 function turn(dial, now) {
   dial.el.classList.toggle("ring-rest", now.kind !== "work");
+  dial.el.classList.toggle("ring-full", Boolean(isEndless(now)));
   dial.el.classList.toggle("ring-paused", Boolean(now.paused));
   dial.show(face(now));
 }
@@ -827,7 +811,7 @@ export function watch(app) {
     const began = entry && moveRun(live, now);
     const run = live?.run && runAt(live, now);
     const left = run ? run.left : live?.rest ? restLeft(live, now) : undefined;
-    keepAwake("workout", left > 0 && !run?.paused);
+    keepAwake("workout", left > 0 && !run?.paused && !(isEndless(run ?? {}) && run.gone > 600)); // a set you forgot must not empty the battery
     const what = run ? `${run.kind} ${run.set} ${run.side}` : live?.rest ? "rest" : undefined;
     const seconds = left === undefined ? undefined : Math.ceil(left);
     if (app.settings.get("sounds") && last && last.time > now - 1500) { // not for something that ended while the phone was locked
@@ -907,7 +891,7 @@ function summary(app, id) {
     ...(bests.length ? [h("h2", {}, "New bests"), h("section", { class: "card", "aria-label": "New bests" },
       ...bests.map(({ entry, words, gain }) => plain(entry, entry.name, words, h("span", { class: "good" }, gain))))] : []),
     ...(skipped.length ? [h("h2", {}, "Skipped"), h("section", { class: "card", "aria-label": "Skipped" }, ...skipped.map((e) =>
-      plain(e, e.name, e.sets.length ? `${e.sets.length} of ${some(e.planned.sets, "set")} done` : describe({ ...asPlan(e), sets: e.planned.goals, rest: 0 }, e).replace(", no rest", ""), dot("Skipped"), " list-skipped")))] : []),
+      plain(e, e.name, e.sets.length ? `${e.sets.length} of ${some(e.planned.sets, "set")} done` : describe({ ...asPlan(e), sets: e.planned.goals, rest: 0, work: 0 }, e).replace(", no rest", ""), dot("Skipped"), " list-skipped")))] : []),
     h("a", { class: "button button-main", href: "#habit" }, "Done"),
     ...(session.workout ? [] : [
       h("button", { type: "button", class: "button", onclick: () => toProgram(app, session) }, "Save to Program"),

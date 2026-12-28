@@ -36,7 +36,56 @@ export const STEPS = [
       return true;
     });
   },
+  // 3: exercises that count reps have a work time of 40 seconds, also the ones from before. None was only what it started with. The
+  // same for what Program asked last time, or it would look as if Program was changed since. A run knows whether its sets are "open".
+  (db, transaction) => {
+    const list = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === "object") : []);
+    const holds = new Set(("tuck-front-lever advanced-tuck-front-lever straddle-front-lever front-lever back-lever dead-hang handstand " +
+      "wall-handstand tuck-planche advanced-tuck-planche straddle-planche planche planche-lean human-flag ring-support " +
+      "front-split middle-split pancake pike-fold bridge couch-stretch hip-flexor-lunge pigeon frog deep-squat-hold german-hang " +
+      "shoulder-opener side-bend jump-rope sprint l-sit v-sit plank side-plank hollow-hold").split(" "));
+    const each = (name, change) => {
+      const store = transaction.objectStore(name);
+      store.getAll().onsuccess = ({ target }) => { for (const value of target.result) if (change(value)) store.put(value); };
+    };
+    transaction.objectStore("exercises").getAll().onsuccess = ({ target }) => {
+      for (const own of target.result) if (own.count === "time") holds.add(own.id);
+      each("programs", (program) => {
+        const plans = list(program.workouts).flatMap((w) => list(w.exercises)).filter((plan) => !holds.has(plan.exercise));
+        for (const plan of plans) plan.work ||= 40;
+        return plans.length;
+      });
+    };
+    each("done", (session) => {
+      for (const entry of list(session.exercises)) {
+        if (entry.count === "time") continue;
+        entry.work ||= 40;
+        if (entry.asked) entry.asked.work ||= 40;
+      }
+      if (session.run) session.run.open = false;
+      return true;
+    });
+  },
 ];
+
+// Each step begins when the one before it has written everything, or it would read the data from before that step and put it back.
+// The phone does what it is asked in order, so a question asked now is answered after all that was asked before. A step may read,
+// then read more, then write: a few questions, one after another, wait for all of that.
+const DEEP = 6;
+function inTurn([step, ...rest], db, transaction, failed) {
+  if (!step) return;
+  try {
+    step(db, transaction);
+  } catch (error) {
+    failed(error);
+    return;
+  }
+  const wait = (n) => {
+    if (!n || !db.objectStoreNames.length) return inTurn(rest, db, transaction, failed);
+    transaction.objectStore(db.objectStoreNames[0]).count().onsuccess = () => wait(n - 1);
+  };
+  if (rest.length) wait(DEEP);
+}
 
 // "limit" is how long the phone gets to open the data, in ms. Changing old data over may take as long as it needs.
 export function openData({ name = "kraft", steps = STEPS, limit = 6000 } = {}) {
@@ -56,12 +105,10 @@ export function openData({ name = "kraft", steps = STEPS, limit = 6000 } = {}) {
       request.onupgradeneeded = ({ oldVersion }) => {
         if (late) return request.transaction.abort(); // the app gave up on this one: change nothing
         clearTimeout(timer);
-        try {
-          for (const step of steps.slice(oldVersion)) step(request.result, request.transaction);
-        } catch (error) {
+        inTurn(steps.slice(oldVersion), request.result, request.transaction, (error) => {
           reject(error);
           request.transaction.abort(); // the old data stays exactly as it was
-        }
+        });
       };
       request.onerror = () => {
         clearTimeout(timer);
