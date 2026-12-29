@@ -101,10 +101,11 @@ h2 { font-size: var(--size-body); font-weight: var(--weight-strong); }
 .icon { width: 1.5rem; height: 1.5rem; display: inline-block; vertical-align: middle; background: currentColor; mask: var(--icon) center / contain no-repeat; }
 .icon-chevron-right, .icon-chevron-left { --icon: url("../icons/chevron-right.svg"); }
 .icon-chevron-left { transform: scaleX(-1); }
+.icon-link { --icon: url("../icons/link.svg"); }
 .icon-plus { --icon: url("../icons/plus.svg"); }
 
 .tabs {
-  position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  position: fixed; inset: auto 0 0; z-index: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
 }
 .tabs a { display: grid; justify-items: center; gap: var(--space-1); min-height: var(--tap); padding: var(--space-2); color: var(--text-muted); font-size: var(--size-small); text-decoration: none; }
@@ -180,8 +181,43 @@ a.button { display: grid; grid-template-columns: minmax(0, auto); place-content:
 .workout-card > span:not(.icon) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .workout-card strong { font-weight: var(--weight-strong); }
 .workout-card .muted { display: block; color: var(--text); }
+/* A small link button on an exercise in a list. Tapped, the exercise gets a card of its own: a superset. */
+.linkable { position: relative; }
+.linkable + .linkable, .linkable + .list-row { border-top: 1px solid var(--line); }
+.linkable:has(> .join) .list-row > span:not(.icon, .dot) { padding-right: var(--tap); }
+.join { position: absolute; top: 0; bottom: 0; right: 2.25rem; display: grid; place-items: center; width: var(--tap); padding: 0; font: inherit; color: var(--control-line); background: transparent; border: 0; cursor: pointer; touch-action: manipulation; }
+.join[aria-pressed="true"] { color: var(--select); }
+.join .icon { width: 1.25rem; height: 1.25rem; }
+.superset { margin-block: var(--space-2); }
+.superset + .superset { margin-top: 0; }
+.superset > .superset-top { padding-block: 0; }
+.superset-top.muted { font-size: var(--size-small); color: var(--text-muted); }
+/* An exercise you are holding: above the rest, a little bigger and off its place. */
+.held { z-index: 1; margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); background: color-mix(in srgb, var(--control-line) 45%, var(--raised)); border-radius: var(--radius-control); transform: scale(1.03); touch-action: none; }
+.held-gap { margin-block: var(--space-3); }
+.held-onto { margin-top: -2.75rem; margin-bottom: var(--space-3); }
+/* Below or above: room to move it there. Lit up: letting go links the two. */
+.gap-above { margin-top: calc(var(--held, 3rem) + var(--space-2)); } /* --held: how high the held one is */
+.gap-below { margin-bottom: calc(var(--held, 3rem) + var(--space-2)); }
+.onto { margin-inline: calc(-1 * var(--space-2)); padding: 0 var(--space-2) var(--held, 3rem); background: color-mix(in srgb, var(--select) 40%, var(--surface)); border-radius: var(--radius-control); }
+.onto .join { bottom: var(--held, 3rem); color: var(--text); }
+.onto .muted { color: var(--text); }
+.linkable { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.linkable + :is(.held, .onto), :is(.held, .onto) + :is(.linkable, .list-row) { border-top-color: transparent; }
+.folded { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.held .join { right: 2.75rem; }
+.held .muted { color: var(--text); }
+/* Beside Change, when correcting or adding a workout. */
+.join-inline { position: static; flex: none; height: var(--tap); margin-block: calc(-1 * var(--space-2)); }
+.add-small { font-size: var(--size-small); color: var(--text-muted); }
+.add-small .icon { width: 1.25rem; height: 1.25rem; }
 /* An exercise that can be changed: icon, name, and what it stands for, each in its own column. */
 .entry-head { padding-bottom: var(--space-2); }
+.entry + .entry { margin-top: var(--space-4); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.results > .card > .entry-head, .entry > .entry-head, .superset > h2 { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } /* you hold them */
+.set-row + .entry-head { margin-top: var(--space-4); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+a.field { text-decoration: none; }
+.run-middle > .big + .card { margin-top: var(--space-3); }
 .entry-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .quiet-row { padding-inline: var(--space-4); color: var(--text-muted); }
 .stat { text-align: center; }
@@ -250,7 +286,7 @@ h2 + .number-row { margin-top: var(--space-2); }
 html:has(.sheet[open]) { overflow: hidden; }
 .sheet .button-quiet { background: transparent; padding-inline: 0; }
 .sheet .dial-steps .button { padding: 0; background: var(--raised); }
-.sheet .stack .button { background: var(--raised); } /* choices in a panel */
+.sheet .stack .button, .sheet:not(.ask) .running-actions .button:not(.button-main) { background: var(--raised); } /* choices in a panel */
 .dials { display: flex; align-items: end; gap: var(--space-6); }
 .dial { flex: 1; min-width: 0; display: grid; gap: var(--space-2); text-align: center; }
 .dial-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
@@ -291,12 +327,12 @@ html:has(.sheet[open]) { overflow: hidden; }
 .card > .switch { min-height: 3.75rem; }
 .stack > .switch { min-height: var(--tap); }
 .card:has(> .switch:first-child) { padding-block: var(--space-2); }
-.card:has(> .switch:first-child + .muted:last-child) { padding-bottom: var(--space-4); }
+.card:has(> .switch:first-child + .muted:last-child:not([hidden])) { padding-bottom: var(--space-4); }
 .card > .switch + .list-row { min-height: 3.75rem; }
 .ring-full::after, .ring-full .cap { display: none; }
 /* Lists bring their own space, so the card adds little above and below them. */
-.card:has(> .list-row:first-child) { padding-top: var(--space-2); }
-.card:has(> .list-row:last-child) { padding-bottom: var(--space-2); }
+.card:has(> :is(.list-row, .linkable):first-child) { padding-top: var(--space-2); }
+.card:has(> :is(.list-row, .linkable):last-child) { padding-bottom: var(--space-2); }
 h2 + .calendar { margin-top: var(--space-2); }
 /* The arrows are a full tap size but take no extra room. */
 .calendar-head { margin: calc(var(--space-3) * -1) calc(var(--space-3) * -1) 0 0; }
@@ -310,8 +346,8 @@ h2 + .calendar { margin-top: var(--space-2); }
 .dot-skipped { --icon: url("../icons/cross.svg"); background: var(--skipped); }
 :is(.dot-done, .dot-swapped, .dot-skipped, [aria-pressed="true"] > .dot)::before { content: ""; position: absolute; inset: 12%; background: var(--bg); mask: var(--icon) center / contain no-repeat; }
 /* Going on now: a steady blue dot with a soft ring that grows and fades. */
-.set-next [aria-pressed="false"] > .dot, .set-next[aria-pressed="false"] > .dot { background: var(--select); }
-:is(.set-next [aria-pressed="false"] > .dot, .set-next[aria-pressed="false"] > .dot)::after {
+.dot-now, .set-next [aria-pressed="false"] > .dot, .set-next[aria-pressed="false"] > .dot { background: var(--select); }
+:is(.dot-now, .set-next [aria-pressed="false"] > .dot, .set-next[aria-pressed="false"] > .dot)::after {
   content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--select); pointer-events: none; animation: pulse 2s ease-out infinite;
 }
 @keyframes pulse { from { transform: none; opacity: 0.9; } 70%, to { transform: scale(1.9); opacity: 0; } }
@@ -367,7 +403,12 @@ h1:focus { outline: none; } /* focused by the app, not by the keyboard */
 .run-over { position: fixed; inset: 0; z-index: 3; overflow: hidden; }
 .run-full > :first-child { padding-inline: calc(var(--tap) + var(--space-2)); } /* room for Stop, always, so nothing moves on a pause */
 .run-full > .link { position: absolute; top: calc(var(--space-4) + env(safe-area-inset-top)); right: var(--space-4); }
+.run-full:has(.long-name) .ring-long .ring-time { font-size: calc(var(--size-timer-full) * 0.8); }
 .run-full:has(.long-name) .ring-large { width: min(100%, 20rem, 48dvh - 4rem); } /* three lines of name */
+/* Three or more that were just done: a smaller ring, and from about three rows only they scroll, so Pause stays in sight. */
+.run-full:has(.run-many) .ring-large { width: min(100%, 20rem, 48dvh - 8rem); }
+.run-full:has(.run-many) .ring-long .ring-time { font-size: calc(var(--size-timer-full) * 0.55); }
+.run-many { max-height: calc(48dvh - 7rem); overflow-y: auto; overscroll-behavior: contain; }
 .run-controls { position: relative; }
 .run-controls .button { min-height: 3.25rem; } /* as high as Start, so it never jumps */
 .run-start { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--radius-pill); background: linear-gradient(100deg, var(--action-1), var(--action-2)); color: var(--on-color); font-weight: var(--weight-strong); pointer-events: none; }
@@ -375,4 +416,5 @@ h1:focus { outline: none; } /* focused by the app, not by the keyboard */
 .run-early > .button { color: transparent; }
 .swipes, .run-full { touch-action: none; -webkit-user-select: none; user-select: none; }
 .swipes .button, .swipes .field, .swipes .link, .run-full .button, .run-full .field, .run-full .link { touch-action: none; }
+.run-many, .run-full .run-many .field { touch-action: pan-y; }
 .ring-tap { font: inherit; font-variation-settings: inherit; position: absolute; inset: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; } /* the whole ring as a button */

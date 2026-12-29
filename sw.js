@@ -1,12 +1,12 @@
 // Keeps a copy of the whole app on the phone, so it opens without internet.
 // Between the lines: made by "npm run offline". Don't edit by hand.
 // ---
-const CACHE = "kraft-e0cc9025ab50";
+const CACHE = "kraft-5e7502b98953";
 const FILES = {
   "app.mjs": "sha256-MANURjpygZyLyYYbp/D9Ux7oBDCnFwfiVpEkks622hI=",
   "backup.mjs": "sha256-4TtO9LpPXYlA95usUuoaeX3j3470TH/tQP7iVFncxq0=",
-  "data.mjs": "sha256-PsyYZLsH9sGwbIyyEpLIM1+fLye+4rhH0WDvCCuFm9I=",
-  "drafts.mjs": "sha256-5AvHihObfG+UIth2O+ljySG0yNkK9+k/xlabqfu2kio=",
+  "data.mjs": "sha256-Opu0b52rTZm+1WfXsM+s5pXRnOCurNk0phFwlpEWYZU=",
+  "drafts.mjs": "sha256-XAT4FteO9LAZu49lRCpYgLIBRYv7jwqvQ6XpZuoajCs=",
   "exercises.mjs": "sha256-z/V2IxaX7j9eSaWnRO00FlYoavQMDGC+dth3BGQusrI=",
   "fonts/google-sans-flex.woff2": "sha256-hZX7HCf39YGUxmQ5irWoZWRpQZgAD3zWe6dAiZHUpec=",
   "forms.mjs": "sha256-hE73qgz8SxgMl5k2U6O+SaFobGqn0uJ0dO/vJhmZ5pw=",
@@ -18,29 +18,32 @@ const FILES = {
   "icons/kraft-180.png": "sha256-3EDjXuqoT5P4E+/rOwz4g9JRpos9Xd8qdTIh+A3VeP0=",
   "icons/kraft-192.png": "sha256-XziDScF07oR+H03Zc/lHbsf+qHnsJAa4yfr2aXdMoR0=",
   "icons/kraft-512.png": "sha256-nH8iwWuJRvgKK7gh1ertxcC1lWiJnQMhBtA6+Gy9QXc=",
+  "icons/link.svg": "sha256-ZVyVwRTVlpLsPxmAI+2FyTahkXhpqwWzYPb8bCzhmBc=",
   "icons/minus.svg": "sha256-ZCiFB12QW3olZyIpxe6ve0z+XR2hePGs0RldbpMuTu0=",
   "icons/plus.svg": "sha256-nMSX1Mwes4z52q4Y9B/9waXiqEMdcCR7CFSXjzA/KNY=",
   "icons/tabs.svg": "sha256-EX2isxs1UlwqZaGVjima8VpV3FaBd0V1yddHpyvUYKM=",
   "./": "sha256-ubzQXAI3texcl2AAhlPYxOPGof14hDcuf1wZEtGZ+TQ=",
   "kraft.webmanifest": "sha256-F1NIpi2P8E2JwV5QwdiQuv9dhROKG7sVRfVurHkius8=",
+  "linking.mjs": "sha256-K1VNxb33YVS3xHX0+N1zhlHCDL2bLJEsCfcp8HnGvsE=",
   "moving.mjs": "sha256-k0HHt4rJagrlsgZARWEzPjbKSm9OYrKfk2fi206Q1io=",
   "offline.mjs": "sha256-kXvaBuZy/95NexpJb5GvhxTzI4Qon/wPFp2pG+iUT1A=",
   "picker.mjs": "sha256-JxXxMzNIiZ3+RtXnANcfmQ1O1k0JR2DIdcWE7iSS/IY=",
-  "programs.mjs": "sha256-s3hm009VkpgjadiFn0su81zYATieDir2CkvrIffV1TA=",
+  "programs.mjs": "sha256-hP3R84qZv8Ihtib4H9ew9u6V/LDyjg2HZNOeFnohXtw=",
   "screens/exercises.mjs": "sha256-NqIsm6Vn/fxwQ2ZDCdY4ZDj3bto/hxMUHoMd1vbA81g=",
-  "screens/habit.mjs": "sha256-dvyw/EGHZF0WWqZRRq19CoNmECJx4xAWMbVb1XZrlG0=",
-  "screens/program.mjs": "sha256-YbvMsPRkz4Nn8SDE4dj/F6yQm3FhvX5bEpC9g9+SPXk=",
-  "screens/settings.mjs": "sha256-+JeMqJJtjvCGE3Pde8s9kxTUoiUJtyrONuAfSN/qoYs=",
+  "screens/habit.mjs": "sha256-gwnf/iJdnfufbci7Hhe2DKQzjHJVFnbykH41N4HhLnc=",
+  "screens/program.mjs": "sha256-vRsJGZv2PBmIXxGOkCoqY2MnDkE96CDxdXIV9G0BLak=",
+  "screens/settings.mjs": "sha256-CPGejyrzwQ3wXxfQV5yBsavfTKcLDPa4YmJveVMyMF0=",
   "screens/timer.mjs": "sha256-EE5v0eCDrno9q4XlaIf+0sP41bCZrDlWGd0/pOizjvQ=",
-  "screens/workout.mjs": "sha256-OXYrkYAFwvDOvpSo7CrPCZ+z9qYzO9f94pKq7JMt1/w=",
-  "sessions.mjs": "sha256-KKZl724N99HEh4ukJtD/8HxXOSKj6bU6lDmzOx+4mxU=",
+  "screens/workout.mjs": "sha256-OmZZ5Ix72oMtUbX9DEUB8uJYdNNXbeun7U9Cn9pZn0c=",
+  "sessions.mjs": "sha256-K1VGvlFCv3QP0ZOJ/prYYb7+sBauwRuH8p6N2ouR9Sg=",
   "settings.mjs": "sha256-p8LijdA4oxc1IvXMpUSQtsMPTbjiAr9t0AbsN7crwWk=",
   "signals.mjs": "sha256-XIr+J6/mWXKX5d4kOoL8biDTQ2FgjoaKbWBmLGVhGas=",
-  "styles/components.css": "sha256-0R3J7n0Ou4twBO+3pysL6OFcMLu+zVy+NBkKdq84PHY=",
+  "styles/components.css": "sha256-rEy5GISeMmHKcFek/+T9r0D8TAJWtZxDt4aowaJINmg=",
   "styles/tokens.css": "sha256-Hby59zDhNofYxBQFTwYDsQGW+2LNbqR+Y4a/lQQLbH8=",
+  "supersets.mjs": "sha256-woXqftRetH7Esyl4Hgy3R4Jv6wRFK+LHRzo/ktljSOg=",
   "timers.mjs": "sha256-pPCT0AWA5/1nsYqpgglOi5yzzCHolPfULfhyH2DresQ=",
-  "ui.mjs": "sha256-NTAqUzb3gggxnrmps5NB0J7KMnDvRz48eWO88vJg+0A=",
-  "version.mjs": "sha256-TXAPlIU0yW/i0nfgcW3qscd43Tl3ovIQZSfIJ4x1xEg="
+  "ui.mjs": "sha256-sVc+4ke+yh++CU0Eh+WYsDnQtfhB166pTR6Oq02DPX4=",
+  "version.mjs": "sha256-hqvuojfdic0iscRTCxZTy4gywCXKi9UTFr2WxCUfUKo="
 };
 // ---
 

@@ -5,13 +5,17 @@
 //   show/P, show/P/W                  a program not in use, one workout
 //   edit/P, edit/P/W                  editing them. W is "new" for a new workout
 //   edit/P/W/e/X                      one exercise in that workout
+//   edit/P/W/superset/S               the numbers of a superset
+//   edit/P/W/add-to/S/...             adding an exercise to a superset, as with "add"
 //   edit/P/W/add, /add/new, /add/c/C, /add/x/E    adding one: search, your own, a category, its numbers
 import { CATEGORIES } from "../exercises.mjs";
 import { draft, draftAt, dropAllDrafts, dropDraft, findDraft } from "../drafts.mjs";
 import { cancel, doing, nameField, NO_NAME, saving } from "../forms.mjs";
+import { linkedList, supersetScreen, supersetWords } from "../linking.mjs";
 import { ordered } from "../moving.mjs";
 import { numberRow } from "../picker.mjs";
-import { cleaned, copyProgram, copyWorkout, describe, inOrder, newPlan, newProgram, newWorkout, setCount, some } from "../programs.mjs";
+import { cleaned, copyProgram, copyWorkout, describe, inOrder, newCircuit, newPlan, newProgram, newWorkout, setCount, setRounds, sizeOf, some } from "../programs.mjs";
+import { join, share, tidy } from "../supersets.mjs";
 import { ask, figure, h, heading, notSaved, switchButton } from "../ui.mjs";
 import { category, clearSearch, exercises, newExercise } from "./exercises.mjs";
 import { freeRow, openWorkout } from "./workout.mjs";
@@ -41,7 +45,7 @@ const row = (name, below, href, icon, { id, before = [] } = {}) => h("a", { clas
 function tiles({ id, workouts }) {
   return h("section", { class: "tiles", "aria-label": "Workouts, in order" }, ...workouts.map((w, i) =>
     h("a", { class: `tile tone-${w.tone}${workouts.length % 2 && i === workouts.length - 1 ? " tile-wide" : ""}`, href: showing(id, w.id) },
-      h("strong", {}, w.name), h("small", {}, some(w.exercises.length, "exercise")))));
+      h("strong", {}, w.name), h("small", {}, sizeOf(w)))));
 }
 
 const empty = (title, text) => h("section", { class: "card empty" }, h("h2", {}, title), h("p", { class: "muted" }, text));
@@ -157,7 +161,7 @@ function editProgram(app, id) {
     cancel(saved ? "Edit program" : "New program", address, work.back, saved ? dropDraft : dropAllDrafts),
     ...(work.from ? [h("p", { class: "muted" }, `Copied from ${work.from}. Changes here leave the first one alone.`)] : []),
     nameField(program, "Calisthenics strength", () => { problem.textContent = ""; }),
-    ...ordered("Workouts, in order", program.workouts, (w) => w.name, (w) => row(w.name, some(w.exercises.length, "exercise"), editing(id, w.id), "chevron-right", { id: w.id }),
+    ...ordered("Workouts, in order", program.workouts, (w) => w.name, (w) => row(w.name, sizeOf(w), editing(id, w.id), "chevron-right", { id: w.id }),
       row("New workout", "", editing(id, "new"), "plus")),
     ...(count > 1 ? [h("p", { class: "muted" }, "Hold a workout to move it.")] : []),
     problem, button,
@@ -169,10 +173,10 @@ function editProgram(app, id) {
 
 // Workouts
 
-const pictured = (app, plan, href) => {
+const pictured = (app, plan, href, within, rounds) => {
   const exercise = app.exercises.get(plan.exercise);
   const picture = figure(exercise.figure, exercise.category);
-  const about = describe(plan, exercise, app.settings.get("work"));
+  const about = describe(rounds ? { ...plan, sets: setCount(plan.sets, rounds) } : plan, exercise, app.settings.get("work"), within);
   return row(exercise.name, about, href, "chevron-right", { id: plan.id, before: [picture] });
 };
 
@@ -192,7 +196,13 @@ function workoutScreen(app, id, workoutId, part, ...rest) {
   if (!known && workoutId !== "new" && !draftAt(address)) return homeOf(app, id);
   if (workoutId === "new" && part && !draftAt(address)) return homeOf(app, id); // back to a workout that is already saved
   const work = draft(address, () => ({ workout: known ? structuredClone(known) : newWorkout(program), back: cameFrom(app, address, homeOf(app, id)) }));
-  if (part === "add") return adding(app, work.workout, address, rest);
+  if (part === "add") return adding(app, work.workout, address, `${address}/add`, rest);
+  if (part === "add-to" || part === "superset") {
+    const [superset, ...deeper] = rest;
+    const items = work.workout.exercises.filter((p) => p.superset && p.superset === superset);
+    if (!items.length || work.workout.circuit) return address;
+    return part === "superset" ? supersetNumbers(app, items, address, `${address}/superset/${superset}`) : adding(app, work.workout, address, `${address}/add-to/${superset}`, deeper, superset);
+  }
   if (part === "e") return targets(app, work.workout, address, `${address}/e/${rest[0]}`, work.workout.exercises.find((p) => p.id === rest[0]));
   return editWorkout(app, { id, saved, program, known, address, work });
 }
@@ -204,6 +214,11 @@ function editWorkout(app, { id, saved, program, known, address, work }) {
   const missing = () => (!cleaned(workout.name) ? NO_NAME : !workout.exercises.length ? "Add an exercise first." : "");
   const { button, problem } = saving(app, "Save workout", "The workout", missing, async () => {
     const ready = { ...structuredClone(workout), name: cleaned(workout.name) };
+    if (ready.circuit) {
+      setRounds(ready);
+      for (const plan of ready.exercises) plan.superset = null;
+    }
+    tidy(ready.exercises);
     if (saved) await programs.saveWorkout(id, ready);
     else if (known) program.workouts[program.workouts.indexOf(known)] = ready;
     else program.workouts.push(ready);
@@ -226,12 +241,29 @@ function editWorkout(app, { id, saved, program, known, address, work }) {
     return work.back === showing(id, workout.id) ? homeOf(app, id) : work.back;
   }, "deleted");
 
+  const nameOf = (plan) => app.exercises.get(plan.exercise).name;
+  const to = (plan) => `${address}/e/${plan.id}`;
+  function exerciseList() {
+    if (workout.circuit) {
+      const rows = h("div", { class: "results" });
+      const show = () => rows.replaceChildren(
+        ...ordered("Exercises", workout.exercises, nameOf, (plan) => pictured(app, plan, to(plan), "circuit", workout.circuit.rounds), row("Add exercise", "", `${address}/add`, "plus")),
+        ...(workout.exercises.length > 1 ? [h("p", { class: "muted" }, "Hold an exercise to move it.")] : []));
+      show();
+      return [circuitNumbers(workout.circuit, show), rows];
+    }
+    return linkedList({ list: workout.exercises, nameOf, toRow: (plan, within) => pictured(app, plan, to(plan), within && "superset"), resize: resizePlan,
+      about: ([{ sets, rest }]) => supersetWords(sets.length, rest), settings: (id) => `${address}/superset/${id}`, addTo: (id) => `${address}/add-to/${id}`, add: `${address}/add` });
+  }
+  const list = h("div", { class: "results" });
+  list.append(...exerciseList());
+
   return [
     cancel(known ? "Edit workout" : "New workout", address, work.back),
     ...(work.from ? [h("p", { class: "muted" }, `Copied from ${work.from}. Changes here leave the first one alone.`)] : []),
     nameField(workout, "Pull day", () => { problem.textContent = ""; }),
-    ...ordered("Exercises", workout.exercises, (plan) => app.exercises.get(plan.exercise).name, (plan) => pictured(app, plan, `${address}/e/${plan.id}`), row("Add exercise", "", `${address}/add`, "plus")),
-    ...(workout.exercises.length > 1 ? [h("p", { class: "muted" }, "Hold an exercise to move it.")] : []),
+    circuitCard(work, () => { list.replaceChildren(...exerciseList()); }),
+    list,
     problem, button,
     ...(known ? [h("div", { class: "running-actions" },
       h("button", { type: "button", class: "button", onclick: copy }, "Copy workout"),
@@ -241,41 +273,80 @@ function editWorkout(app, { id, saved, program, known, address, work }) {
 
 // Exercises in a workout
 
-function adding(app, workout, address, [step, id]) {
-  const place = { home: `${address}/add`, back: address, pick: (exercise) => `${address}/add/x/${exercise.id}` };
+const resizePlan = (plan, count) => { plan.sets = setCount(plan.sets, count); };
+
+// The switch, and the numbers of a circuit. Switched off and on again, it still has them.
+function circuitCard(work, show) {
+  const { workout } = work;
+  const about = h("p", { class: "muted" }, "Goes from one exercise to the next by itself.");
+  about.hidden = !workout.circuit;
+  return h("section", { class: "card" }, switchButton("Circuit", Boolean(workout.circuit), (on) => {
+    if (!on) work.circuit = workout.circuit;
+    workout.circuit = on ? work.circuit ?? newCircuit() : null;
+    about.hidden = !on;
+    show();
+  }), about);
+}
+const circuitNumbers = (circuit, changed) => h("section", { class: "card numbers", "aria-label": "Circuit" },
+  numberRow("count", "Rounds", circuit.rounds, (n) => { circuit.rounds = n; changed(); }, { steps: true }),
+  numberRow("time", "Rest between exercises", circuit.between, (v) => { circuit.between = v; }),
+  numberRow("time", "Rest after a round", circuit.after, (v) => { circuit.after = v; }));
+
+function supersetNumbers(app, items, back, address) {
+  const [first] = items;
+  const numbers = draft(address, () => ({ sets: first.sets.length, move: first.move, rest: first.rest }));
+  return supersetScreen(cancel("Superset", address, back), items.map((p) => app.exercises.get(p.exercise).name), numbers, () => {
+    share(items, resizePlan, numbers);
+    dropDraft(address);
+    app.go(back);
+  });
+}
+
+// "superset" is the one it is added to, if any.
+function adding(app, workout, address, home, [step, id], superset) {
+  const place = { home, back: address, pick: (exercise) => `${home}/x/${exercise.id}` };
   if (!step) return exercises(app, place);
   if (step === "new") return newExercise(app, place);
   if (step === "c" && Object.hasOwn(CATEGORIES, id)) return category(app, place, id);
-  if (step === "x" && app.exercises.has(id)) return targets(app, workout, address, `${address}/add/x/${id}`, undefined, app.exercises.get(id));
+  if (step === "x" && app.exercises.has(id)) return targets(app, workout, address, `${home}/x/${id}`, undefined, app.exercises.get(id), superset);
   return place.home;
 }
 
 // "known" is the exercise as it is in the workout now, or nothing while it is being added.
-function targets(app, workout, back, address, known, exercise = known && app.exercises.get(known.exercise)) {
+function targets(app, workout, back, address, known, exercise = known && app.exercises.get(known.exercise), superset = known?.superset) {
   if (!exercise) return back;
   const plan = draft(address, () => (known ? structuredClone(known) : newPlan(exercise)));
   plan.work ??= 40; // left open since before there was a work time
   const [kind, amount] = exercise.count === "time" ? ["hold", "Time"] : ["count", "Reps"];
   const card = h("section", { class: "card numbers" });
+  // In a circuit or a superset the number of sets and the rest are the same for all of them.
+  const { circuit } = workout;
+  const mates = superset && !circuit ? workout.exercises.filter((p) => p.superset === superset) : [];
+  const shared = circuit ? circuit.rounds : mates[0]?.sets.length;
+  if (shared) plan.sets = setCount(plan.sets, shared);
+  const one = circuit ? "round" : "set";
 
   let middle = []; // only these change, so the button being tapped stays in the page
   function show() {
     for (const el of middle) el.remove();
     middle = plan.different
-      ? plan.sets.map((n, i) => numberRow(kind, `Set ${i + 1}, ${amount.toLowerCase()}`, n, (v) => { plan.sets[i] = v; }, { steps: true }))
+      ? plan.sets.map((n, i) => numberRow(kind, `${circuit ? "Round" : "Set"} ${i + 1}, ${amount.toLowerCase()}`, n, (v) => { plan.sets[i] = v; }, { steps: true }))
       : [numberRow(kind, amount, plan.sets[0], (v) => { plan.sets.fill(v); }, { steps: true })];
-    sets.after(...middle);
+    if (shared) card.prepend(...middle);
+    else sets.after(...middle);
   }
   const sets = numberRow("count", "Sets", plan.sets.length, (n) => { plan.sets = setCount(plan.sets, n); if (plan.different) show(); }, { steps: true });
   const rest = numberRow("time", "Rest", plan.rest, (v) => { plan.rest = v; });
   const work = numberRow("time", "Work time", plan.work, (v) => { plan.work = v; });
-  card.append(sets, ...(exercise.count === "time" || !app.settings.get("work") ? [] : [work]), rest);
+  card.append(...(shared ? [] : [sets]), ...(exercise.count === "time" || !app.settings.get("work") ? [] : [work]), ...(shared ? [] : [rest]));
   show();
 
   function done() {
-    if (known) workout.exercises[workout.exercises.indexOf(known)] = plan;
+    // Its place, and what a superset shares, are as they are now: this screen may have been left open since before that changed.
+    if (known) workout.exercises[workout.exercises.indexOf(known)] = Object.assign(plan, { superset: known.superset, move: known.move, ...(shared ? { rest: known.rest } : {}) });
     else {
-      workout.exercises.push(plan);
+      if (mates.length) join(workout.exercises, plan, superset, resizePlan);
+      else workout.exercises.push(plan);
       clearSearch(); // the next one starts from the categories
     }
     dropDraft(address);
@@ -283,15 +354,17 @@ function targets(app, workout, back, address, known, exercise = known && app.exe
   }
   function remove() {
     workout.exercises.splice(workout.exercises.indexOf(known), 1);
+    tidy(workout.exercises);
     dropDraft(address);
     app.go(back);
   }
   return [
     cancel(exercise.name, address, back),
     card,
+    ...(shared ? [h("p", { class: "muted" }, circuit ? "Rounds and rest are the same for the whole circuit." : "Sets and rest are the same for the whole superset.")] : []),
     h("section", { class: "card" },
       ...(exercise.added ? [switchButton("BW + weight", plan.added, (on) => { plan.added = on; })] : []),
-      switchButton("Different per set", plan.different, (on) => { plan.different = on; if (!on) plan.sets.fill(plan.sets[0]); show(); }),
+      switchButton(`Different per ${one}`, plan.different, (on) => { plan.different = on; if (!on) plan.sets.fill(plan.sets[0]); show(); }),
       switchButton("Each side", plan.sides, (on) => { plan.sides = on; })),
     h("button", { type: "button", class: "button button-main", onclick: done }, known ? "Done" : "Add exercise"),
     ...(known ? [h("button", { type: "button", class: "button button-danger", onclick: () =>

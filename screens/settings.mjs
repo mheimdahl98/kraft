@@ -1,7 +1,7 @@
 import { openWheels, KINDS } from "../picker.mjs";
 import { agoText, countsOf, damagedIn, fileName, lastWorkout, lossOf, makeBackup, putBack, readBackup } from "../backup.mjs";
 import { dropEveryDraft } from "../drafts.mjs";
-import { runAt, stopRun } from "../sessions.mjs";
+import { runAt, stopRun, teamOf } from "../sessions.mjs";
 import { findNewVersion, useNewVersion } from "../offline.mjs";
 import { VERSION } from "../version.mjs";
 import { ask, chevron, dayText, h, heading, notSaved, settingSwitch } from "../ui.mjs";
@@ -66,8 +66,9 @@ function workSwitch(app) {
   const el = settingSwitch("work", "Work time", app.settings, () => {
     const live = sessions.live();
     const now = Date.now();
-    if (!live?.run || sessions.isOpen(runAt(live, now).entry) === live.run.open) return;
-    stopRun(live, now);
+    if (!live?.run) return;
+    if (teamOf(live, runAt(live, now).entry).some((e) => e.count !== "time" && e.work)) stopRun(live, now);
+    else live.run.open = !app.settings.get("work"); // a hold goes on
     keep();
   });
   el.setAttribute("aria-describedby", "work-time");

@@ -66,6 +66,28 @@ export const STEPS = [
       return true;
     });
   },
+  // 4: a workout can be a circuit, and an exercise can be in a superset, with a time to move. Everything from before is neither. The time
+  // to move is also in what Program asked last time, or it would look as if Program was changed since.
+  (db, transaction) => {
+    const list = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === "object") : []);
+    const each = (name, change) => {
+      const store = transaction.objectStore(name);
+      store.getAll().onsuccess = ({ target }) => { for (const value of target.result) { change(value); store.put(value); } };
+    };
+    each("programs", (program) => {
+      for (const workout of list(program.workouts)) {
+        workout.circuit = null;
+        for (const plan of list(workout.exercises)) Object.assign(plan, { superset: null, move: 10 });
+      }
+    });
+    each("done", (session) => {
+      session.circuit = null;
+      for (const entry of list(session.exercises)) {
+        Object.assign(entry, { superset: null, move: 10 });
+        if (entry.asked) entry.asked.move = 10;
+      }
+    });
+  },
 ];
 
 // Each step begins when the one before it has written everything, or it would read the data from before that step and put it back.

@@ -22,19 +22,24 @@ function drop(gone) {
   for (const address of Object.keys(drafts)) if (gone(address)) delete drafts[address];
   keepDrafts();
 }
-// Drafts are not in the data, so its steps don't reach them. Those from before exercises had 40 seconds of work get it here, once.
+// Drafts are not in the data, so its steps don't reach them. Those from before exercises had 40 seconds of work, or before
+// there were circuits and supersets, get it here, once.
 export function updateDrafts(isHold) {
   const MADE = `${KEY}-version`;
+  let made = 0;
   const change = (value) => {
     if (!value || typeof value !== "object") return;
-    if (typeof value.exercise === "string" && Array.isArray(value.sets) && !isHold(value.exercise)) value.work ||= 40;
+    if (typeof value.exercise === "string" && Array.isArray(value.sets) && !isHold(value.exercise) && made < 3) value.work ||= 40;
+    if (typeof value.exercise === "string" && Array.isArray(value.sets)) { value.superset ??= null; value.move ??= 10; }
+    if (typeof value.name === "string" && Array.isArray(value.exercises)) value.circuit ??= null;
     Object.values(value).forEach(change);
   };
   try {
-    if (Number(localStorage.getItem(MADE)) >= 3) return;
+    made = Number(localStorage.getItem(MADE));
+    if (made >= 4) return;
     change(drafts);
     localStorage.setItem(KEY, JSON.stringify(drafts));
-    localStorage.setItem(MADE, "3");
+    localStorage.setItem(MADE, "4");
   } catch { /* the phone is full: next time */ }
 }
 

@@ -6,14 +6,17 @@
 //   day/D                        one day
 //   day/D/fix/S                  correcting a workout of that day
 //   day/D/add, day/D/add/P/W     a workout you forgot to log
-//     .../swap/X, .../more       in both: swapping an exercise and adding one, each with the screens to find it under it
+//     .../swap/X, .../more, .../add-to/S   in both: swapping an exercise, adding one, and adding one to a superset, each with the
+//                              screens to find it under it
 //   weight, exercises, exercise/X, settings
 import { CATEGORIES, search } from "../exercises.mjs";
 import { barsOf, blanksBefore, dateOf, exercisesDone, hours, isDay, lineOf, monthOf, monthStart, proteinGoal, timesOf, totals, weekOf, weightIn, yearDots } from "../habits.mjs";
+import { linkedCards, linking } from "../linking.mjs";
 import { numberRow, openWheels } from "../picker.mjs";
-import { longClock, minutes, some } from "../programs.mjs";
+import { longClock, minutes, sizeOf, some } from "../programs.mjs";
 import { bestOf, dayOf, gain, lastWords, loadKind, loadText } from "../sessions.mjs";
 import { whileShown } from "../signals.mjs";
+import { join, partsOf, tidy } from "../supersets.mjs";
 import { ask, chevron, choice, dayText, figure, h, heading, linked, linkRow, notSaved, pictureOf, sheetOf, svg } from "../ui.mjs";
 import { arrive, clearSearch, finding, swapList } from "./exercises.mjs";
 import { settings } from "./settings.mjs";
@@ -299,6 +302,16 @@ function dayScreens(app, [day, what, ...rest]) {
   return oneDay(app, day);
 }
 
+const most = (items) => Math.max(...items.map((e) => e.sets.length));
+const lengthOf = (s) => hours(Math.max(1, Math.round((s.end - s.start) / 60e3)));
+// What was done, with those of a superset together.
+function doneCards(app, s) {
+  const did = s.exercises.filter((e) => e.sets.length).map((e) => ({ ...e }));
+  tidy(did);
+  const row = (e) => h("div", { class: "list-row list-plain" }, pictureOf(app, e), h("span", {}, nameOf(app, e), h("span", { class: "muted" }, lastWords(e))));
+  if (!did.some((e) => e.superset)) return [h("section", { class: "card", "aria-label": `Exercises in ${s.name}` }, ...did.map(row))];
+  return linkedCards(did, { toRow: row, top: (items) => h("p", { class: "list-row list-plain superset-top muted" }, `Superset, ${some(most(items), "set")}`) });
+}
 function oneDay(app, day) {
   const { sessions } = app;
   const here = `${TAB}/day/${day}`;
@@ -316,9 +329,9 @@ function oneDay(app, day) {
     h("div", { class: `tile tone-${s.tone ?? "green"}` }, h("strong", {}, s.name), h("small", {}, `${longClock(Math.round((s.end - s.start) / 1000))}, ${s.timer.short}`)),
     h("section", { class: "card", "aria-label": `Result of ${s.name}` }, ...s.timer.lines.map(([name, text]) => h("div", { class: "list-row list-plain" }, h("span", {}, name), h("span", { class: "muted" }, text)))),
   ] : [
-    h("div", { class: `tile tone-${s.tone ?? "green"}` }, h("strong", {}, s.name), h("small", {}, `${hours(Math.max(1, Math.round((s.end - s.start) / 60e3)))}, ${some(s.exercises.reduce((n, e) => n + e.sets.length, 0), "set")}`)),
-    h("section", { class: "card", "aria-label": `Exercises in ${s.name}` }, ...s.exercises.filter((e) => e.sets.length).map((e) =>
-      h("div", { class: "list-row list-plain" }, pictureOf(app, e), h("span", {}, nameOf(app, e), h("span", { class: "muted" }, lastWords(e)))))),
+    h("div", { class: `tile tone-${s.tone ?? "green"}` }, h("strong", {}, s.name), h("small", {}, s.circuit ? `Circuit, ${some(most(s.exercises), "round")}, ${lengthOf(s)}`
+      : `${lengthOf(s)}, ${some(s.exercises.reduce((n, e) => n + e.sets.length, 0), "set")}`)),
+    ...doneCards(app, s),
   ]);
   const change = (s) => [
     ...(s.timer ? [] : [h("a", { class: "button", href: `${here}/fix/${s.id}`, ...(list.length > 1 ? { "aria-label": `Correct workout, ${s.name}` } : {}) }, "Correct workout")]),
@@ -352,7 +365,7 @@ function pick(app, day) {
     heading("Add a workout", "Cancel", here),
     ...(list.length ? [h("p", { class: "muted" }, `Done on ${textOf(day)}. Pick which one.`)] : []),
     ...(list.length ? list.flatMap((p) => [h("h2", {}, p.name), h("section", { class: "card", "aria-label": p.name },
-      ...p.workouts.map((w) => linked(w.name, some(w.exercises.length, "exercise"), `${here}/add/${p.id}/${w.id}`)))])
+      ...p.workouts.map((w) => linked(w.name, sizeOf(w), `${here}/add/${p.id}/${w.id}`)))])
       : [h("section", { class: "card empty" }, h("h2", {}, "No workouts yet"), h("p", { class: "muted" }, "Create one in Program first.")), h("a", { class: "button button-main", href: "#program" }, "Go to Program")]),
   ];
 }
@@ -363,7 +376,7 @@ function add(app, day, [programId, workoutId, ...more]) {
   if (!workout) return `${TAB}/day/${day}`;
   const last = app.sessions.done().findLast((s) => s.workout === workout.id);
   const long = last ? Math.max(1, Math.round((last.end - last.start) / 60e3)) : minutes(workout, app.exercises.get, app.settings.get("work"));
-  return form(app, day, [`add/${program.id}/${workout.id}`, ...more], "Add workout", () => app.sessions.forgotten(program, workout, day, long, Date.now()));
+  return form(app, day, [`add/${program.id}/${workout.id}`, ...more], "Add workout", () => app.sessions.forgotten(program, workout, day, long, Date.now()), `For ${textOf(day)}, with the numbers from last time.`);
 }
 function fix(app, day, [id, ...more]) {
   const session = app.sessions.get(id);
@@ -371,10 +384,10 @@ function fix(app, day, [id, ...more]) {
 }
 
 // A whole workout, for correcting it or adding it afterwards. "place" is its address, and what is open under it.
-function form(app, day, [place, step, ...rest], yes, make) {
+function form(app, day, [place, step, ...rest], yes, make, about = `Done on ${textOf(day)}. Tap a number to change it.`) {
   const back = `${TAB}/day/${day}`;
   const address = `${back}/${place}`;
-  if (fixing?.address !== address) fixing = { address, session: make() };
+  if (fixing?.address !== address) fixing = { address, session: make(), missed: new Map() };
   const { session } = fixing;
   if (step) return changing(app, session, address, day, [step, ...rest]);
   const problem = h("p", { class: "problem", role: "alert" });
@@ -389,12 +402,13 @@ function form(app, day, [place, step, ...rest], yes, make) {
   async function save() {
     problem.textContent = missing();
     if (problem.textContent) {
-      const empty = [...document.querySelectorAll("main .set-row .field")].find((f) => f.textContent === "–");
+      const empty = [...document.querySelectorAll("main .set-row .field")].find((f) => f.textContent === "–" && !f.dataset.missed);
       if (!empty) return scrollTo(0, document.body.scrollHeight);
       empty.scrollIntoView({ block: "center" });
       return empty.focus({ preventScroll: true });
     }
     button.disabled = true; // one tap, one workout
+    tidy(session.exercises);
     try {
       await app.sessions.record(session);
       if (fixing?.session === session) fixing = undefined;
@@ -406,11 +420,44 @@ function form(app, day, [place, step, ...rest], yes, make) {
   }
   const button = h("button", { type: "button", class: "button button-main", onclick: save }, yes);
   const cards = h("div", { class: "results" });
+  const list = session.exercises;
+  const { circuit } = session;
+  const changed = () => { problem.textContent = ""; };
+  const hint = h("p", { class: "muted" });
+  const say = (text = list.length > 1 && !circuit ? "Hold an exercise to move it. Drop it on another to link them." : "") => { hint.textContent = text; hint.hidden = !text; };
+  // Only what you did is logged, so linking never adds or takes away a set.
+  const links = circuit ? undefined : linking(cards, { list, nameOf: (e) => nameOf(app, e), draw: show, changed, hint: say, fold: () => linkedCards(list, {
+    toRow: (e) => h("div", { class: "list-row list-plain" }, pictureOf(app, e), h("span", {}, nameOf(app, e), h("span", { class: "muted" }, lastWords(e) || "No sets")), chevron()),
+    side: (e) => [links.button(e)],
+    top: (items, id) => h("p", { class: "list-row list-plain superset-top muted", "data-top": id }, `Superset, ${some(most(items), "set")}`),
+    end: [h("div", { class: "list-row list-plain", "data-end": "" }, h("span", {}, "Add exercise"), h("span", { class: "icon icon-plus" }))],
+  }) });
+  const adding = (href, look = "") => h("a", { class: `list-row ${look}`, href, ...(look ? { "aria-label": "Add exercise to the superset" } : {}) }, h("span", {}, "Add exercise"), h("span", { class: "icon icon-plus" }));
+  // One number of sets or rounds for all of them.
+  const countRow = (items, label) => numberRow("sets", label, most(items), (count) => {
+    // Who missed one keeps missing it, also when the number goes down and up again.
+    const was = most(items);
+    const { missed } = fixing;
+    for (const e of items) if (e.sets.length < was) missed.set(e.id, Math.max(missed.get(e.id) ?? 0, e.sets.length));
+    if (items.every((e) => missed.has(e.id))) for (const e of items) missed.delete(e.id);
+    for (const e of items) resize(app, e, Math.min(count, missed.get(e.id) ?? count));
+    for (const part of parts) part.show();
+    changed();
+  }, { steps: true });
+  let parts;
   function show() {
-    const changed = () => { problem.textContent = ""; };
-    cards.replaceChildren(
-      ...session.exercises.map((entry) => entryForm(app, entry, changed, () => change(entry))),
-      h("section", { class: "card", "aria-label": "More exercises" }, h("a", { class: "list-row", href: `${address}/more` }, h("span", {}, "Add exercise"), h("span", { class: "icon icon-plus" }))));
+    const word = circuit ? "round" : "set";
+    parts = [];
+    const partOf = (entry, team, link = []) => {
+      const part = entryForm(app, entry, { changed: () => { changed(); for (const p of parts) p.show(); }, open: () => change(entry), team, word, link });
+      parts.push(part);
+      return part;
+    };
+    cards.replaceChildren(...(circuit ? list.map((e) => partOf(e, list).el) : partsOf(list).map(({ superset, items }) => (superset
+      ? h("section", { class: "card superset", "aria-label": "Superset" }, h("h2", { "data-top": superset }, "Superset"), countRow(items, "Sets"), ...items.map((e) => partOf(e, items, [links.button(e, "join join-inline")]).el), adding(`${address}/add-to/${superset}`, "add-small"))
+      : items.map((e) => partOf(e, undefined, [links.button(e, "join join-inline")]).el))).flat()),
+    h("section", { class: "card", "aria-label": "More exercises", "data-end": "" }, adding(`${address}/more`)));
+    say();
   }
   function change(entry) {
     const name = nameOf(app, entry);
@@ -424,6 +471,7 @@ function form(app, day, [place, step, ...rest], yes, make) {
     function remove() {
       const at = session.exercises.indexOf(entry);
       session.exercises.splice(at, 1);
+      tidy(session.exercises);
       problem.textContent = "";
       show();
       sheet.close();
@@ -437,9 +485,9 @@ function form(app, day, [place, step, ...rest], yes, make) {
   const long = Math.max(1, Math.round((session.end - session.start) / 60e3));
   return [
     top,
-    h("p", { class: "muted" }, `Done on ${textOf(day)}. Tap a number to change it.`),
-    h("section", { class: "card numbers" }, numberRow("length", "Time", long, (now) => { session.end = session.start + now * 60e3; })),
-    cards, problem, button,
+    h("p", { class: "muted" }, about),
+    h("section", { class: "card numbers" }, numberRow("length", "Time", long, (now) => { session.end = session.start + now * 60e3; }), ...(circuit ? [countRow(list, "Rounds")] : [])),
+    cards, hint, ...(links ? [links.spoken] : []), problem, button,
   ];
 }
 
@@ -447,75 +495,106 @@ function form(app, day, [place, step, ...rest], yes, make) {
 function changing(app, session, address, day, [step, ...rest]) {
   const { sessions } = app;
   const plans = app.programs.get(session.program)?.workouts.find((w) => w.id === session.workout)?.exercises;
-  const chosen = (entry, at, gone) => async () => {
-    session.exercises.splice(at, gone, entry());
-    const { id } = session.exercises[at];
+  const list = session.exercises;
+  const chosen = async (entry, put) => {
+    put(entry);
+    const { id } = entry;
     clearSearch();
     await arrive(app, address);
     const card = document.querySelector(`main [data-id="${id}"]`);
     card?.scrollIntoView({ block: "center" });
     card?.querySelector(".link").focus({ preventScroll: true });
   };
+  const inCircuit = session.circuit ? most(list) : 0;
   if (step === "more") return finding(app, `${address}/more`, address, rest, "Add exercise",
-    (exercise) => chosen(() => sessions.pastEntry(session, exercise, undefined, plans), session.exercises.length, 0)());
+    (exercise) => chosen(sessions.pastEntry(session, exercise, undefined, plans, inCircuit), (own) => list.push(own)));
+  if (step === "add-to") {
+    const [superset, ...under] = rest;
+    const mates = list.filter((e) => e.superset === superset);
+    if (!superset || !mates.length) return address;
+    return finding(app, `${address}/add-to/${superset}`, address, under, "Add exercise",
+      (exercise) => chosen(sessions.pastEntry(session, exercise, undefined, plans, most(mates)), (own) => join(list, own, superset)));
+  }
   const [id, deeper, ...far] = rest;
-  const at = session.exercises.findIndex((e) => e.id === id);
+  const at = list.findIndex((e) => e.id === id);
   if (step !== "swap" || at < 0) return address;
-  const old = session.exercises[at];
+  const old = list[at];
   const here = `${address}/swap/${id}`;
-  const choose = (exercise) => (exercise.id === old.exercise ? app.go(address) : chosen(() => sessions.pastEntry(session, exercise, old, plans), at, 1)());
+  const choose = (exercise) => (exercise.id === old.exercise ? app.go(address) : chosen(sessions.pastEntry(session, exercise, old, plans, old.superset ? most(list.filter((e) => e.superset === old.superset)) : inCircuit), (own) => list.splice(at, 1, own)));
   if (deeper === "add") return finding(app, `${here}/add`, here, far, `Swap ${nameOf(app, old)}`, choose);
   if (deeper) return here;
   return swapList(app, old, { back: address, here, choose, last: (e) => sessions.before(e), when: sessions.lastTime, about: `Only for ${textOf(day)}. Your program stays the same.` });
 }
 
-function entryForm(app, entry, changed, open) {
+// Another number of sets, all done. New ones are like the last.
+const taken = new WeakMap(); // the last one that went, in case you want it back
+function resize(app, entry, count) {
+  while (entry.sets.length > count) taken.set(entry, entry.sets.pop());
+  while (entry.sets.length < count) entry.sets.push(anotherSet(app, entry));
+}
+function anotherSet(app, entry) {
+  const load = loadKind(entry);
+  const { goal, ...set } = entry.sets.at(-1) ?? taken.get(entry) ?? { kg: load === "bw" ? 0 : app.sessions.before(entry.exercise)?.sets.at(-1).kg ?? null, band: null, amount: entry.planned.goals.at(-1) };
+  return { ...set, at: set.at ?? 1 };
+}
+
+// One exercise: { el, show }. With a "team" (its superset or circuit) the number of sets is theirs, and one it missed is a dash to fill in.
+function entryForm(app, entry, { changed, open, team, word, link }) {
   const load = loadKind(entry);
   const timed = entry.count === "time";
   const name = nameOf(app, entry);
   const rows = h("div", {});
-  const headings = ["Set", ...(load === "none" ? [] : [load === "kg" ? "Kg" : "BW"]), timed ? "Seconds" : "Reps"];
+  const Word = `${word[0].toUpperCase()}${word.slice(1)}`;
+  const headings = [Word, ...(load === "none" ? [] : [load === "kg" ? "Kg" : "BW"]), timed ? "Seconds" : "Reps"];
   const look = `set-row set-row-plain${load === "none" ? " set-row-one" : ""}`;
-  const spare = entry.sets.at(-1) ?? { kg: load === "bw" ? 0 : app.sessions.before(entry.exercise)?.sets.at(-1).kg ?? null, band: null, amount: entry.planned.goals.at(-1) };
 
   function change(i) {
-    const set = entry.sets[i];
+    const missed = i >= entry.sets.length;
+    const set = missed ? anotherSet(app, entry) : entry.sets[i];
     const wheels = [
       ...(load === "none" ? [] : [load === "kg" ? { kind: "kg", label: "Kg", value: set.kg ?? 20 } : { kind: "load", label: "BW", value: { kg: set.kg, band: set.band } }]),
       { kind: timed ? "hold" : "count", label: timed ? "Seconds" : "Reps", value: set.amount },
     ];
     const at = document.activeElement?.dataset?.name;
-    openWheels({ focus: (how) => requestAnimationFrame(() => (rows.querySelector(`[data-name="${at}"]`) ?? rows.querySelector(`[data-name="${i} 0"]`))?.focus(how)) }, `${name}, set ${i + 1}`, wheels, (...values) => {
+    openWheels({ focus: (how) => requestAnimationFrame(() => (rows.querySelector(`[data-name="${at}"]`) ?? rows.querySelector(`[data-name="${i} 0"]`))?.focus(how)) }, `${name}, ${word} ${i + 1}`, wheels, (...values) => {
       const amount = values.pop();
+      if (missed) {
+        entry.sets.push(set);
+        fixing?.missed.delete(entry.id);
+      }
       if (load === "kg") for (const other of entry.sets) if (other === set || other.kg === null) other.kg = values[0]; // one weight fills all empty ones
       if (load === "bw") Object.assign(set, values[0]);
       if (amount !== set.amount) {
         set.amount = amount;
         delete set.goal;
       }
-      show();
       changed();
+      show();
     });
   }
   function show() {
-    rows.replaceChildren(...(entry.sets.length ? [h("div", { class: `${look} set-head muted`, "aria-hidden": "true" }, ...headings.map((t) => h("span", {}, t)))] : []),
-      ...entry.sets.map((set, i) => h("div", { class: `${look} set-todo` }, h("span", {}, String(i + 1)),
-        ...[...(load === "none" ? [] : [loadText(entry, set)]), String(set.amount)].map((text, n) =>
-          h("button", { type: "button", class: "field", "data-name": `${i} ${n}`, "aria-label": `${name}, set ${i + 1}, ${headings[n + 1]}, ${text}`, onclick: () => change(i) }, text)))));
+    const all = team ? most(team) : entry.sets.length;
+    const labels = headings.slice(1);
+    rows.replaceChildren(...(all ? [h("div", { class: `${look} set-head muted`, "aria-hidden": "true" }, ...headings.map((text) => h("span", {}, text)))] : []),
+      ...Array.from({ length: all }, (_, i) => {
+        const set = entry.sets[i];
+        const texts = set ? [...(load === "none" ? [] : [loadText(entry, set)]), String(set.amount)] : labels.map(() => "–");
+        // The next missed one is filled in first.
+        return h("div", { class: `${look} set-todo` }, h("span", {}, String(i + 1)), ...texts.map((text, n) =>
+          h("button", { type: "button", class: "field", "data-name": `${i} ${n}`, ...(set ? {} : { "data-missed": "" }), "aria-label": `${name}, ${word} ${i + 1}, ${labels[n]}, ${set ? text : "not done"}`, onclick: () => change(set ? i : entry.sets.length) }, text)));
+      }));
   }
   show();
   const called = h("h2", {}, name);
-  return h("section", { class: "card", "aria-label": name, "data-id": entry.id },
+  const alone = !team || word === "round";
+  const el = h(alone ? "section" : "div", { class: alone ? "card" : "entry", ...(alone ? { "aria-label": name } : { role: "group", "aria-label": name }), "data-id": entry.id },
     h("div", { class: "row entry-head" }, pictureOf(app, entry), h("div", {}, called, ...(entry.instead ? [h("p", { class: "muted" }, `Instead of ${entry.instead}`)] : [])),
-      h("button", { type: "button", class: "link", "aria-label": `Change ${name}`, onclick: open }, "Change")),
-    numberRow("sets", "Sets", entry.sets.length, (count) => {
-      while (entry.sets.length > count) entry.sets.pop();
-      while (entry.sets.length < count) {
-        const { goal, ...set } = entry.sets.at(-1) ?? spare;
-        entry.sets.push({ ...set, at: set.at ?? 1 });
-      }
+      ...link, h("button", { type: "button", class: "link", "aria-label": `Change ${name}`, onclick: open }, "Change")),
+    ...(team ? [] : [numberRow("sets", "Sets", entry.sets.length, (count) => {
+      resize(app, entry, count);
       show();
       changed();
-    }, { steps: true }),
+    }, { steps: true })]),
     rows);
+  return { el, show };
 }

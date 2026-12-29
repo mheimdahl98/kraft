@@ -2,9 +2,13 @@
 // can never be half done.
 //
 // Program: { id, name, workouts: [workout] }      Which one is in use is the setting "program".
-// Workout: { id, name, tone, exercises: [plan] }
+// Workout: { id, name, tone, exercises: [plan], circuit: null or { rounds, between, after (seconds of rest) } }
+//          In a circuit every exercise has a set for each round, and its own rest is not used.
 // Plan:    { id, exercise (its id), sets: [reps or seconds, one per set], different, rest (seconds), added, sides,
-//            work (seconds of work for each set of reps, 0 for no limit: you say when a set is done) }
+//            work (seconds of work for each set of reps, 0 for no limit: you say when a set is done),
+//            superset (an id shared with the ones next to it, or null), move (seconds to get to the next one of the superset) }
+
+import { MOVE, matesOf } from "./supersets.mjs";
 
 export const LONGEST_NAME = 40;
 const TONES = ["blue", "coral", "purple", "orange", "green"];
@@ -17,10 +21,11 @@ export function nextTone({ workouts }) {
   const used = (tone) => workouts.filter((w) => w.tone === tone).length;
   return TONES.reduce((best, tone) => (used(tone) < used(best) ? tone : best));
 }
-export const newWorkout = (program) => ({ id: crypto.randomUUID(), name: "", tone: nextTone(program), exercises: [] });
+export const newWorkout = (program) => ({ id: crypto.randomUUID(), name: "", tone: nextTone(program), exercises: [], circuit: null });
+export const newCircuit = () => ({ rounds: 3, between: 15, after: 120 });
 
 export const newPlan = ({ id, count, added, sides }) => ({
-  id: crypto.randomUUID(), exercise: id, sets: Array(3).fill(count === "time" ? 30 : 10), different: false, rest: 90, added, sides, work: count === "time" ? 0 : 40,
+  id: crypto.randomUUID(), exercise: id, sets: Array(3).fill(count === "time" ? 30 : 10), different: false, rest: 90, added, sides, work: count === "time" ? 0 : 40, superset: null, move: MOVE,
 });
 
 // "Pull day" becomes "Pull day 2", or the next number that is free.
@@ -39,6 +44,12 @@ export const copyProgram = (program, all) => ({
   workouts: structuredClone(program.workouts).map((w) => ({ ...w, id: crypto.randomUUID() })),
 });
 
+// A circuit has a set for every round.
+export function setRounds(workout, rounds = workout.circuit.rounds) {
+  workout.circuit.rounds = rounds;
+  for (const plan of workout.exercises) plan.sets = setCount(plan.sets, rounds);
+}
+
 // Things in the order of these ids. New ones, which are not in it, come last.
 export function inOrder(things, ids) {
   const at = ({ id }) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
@@ -52,18 +63,23 @@ export const longClock = (s) => (s < 3600 ? clock(s) : `${Math.floor(s / 3600)}:
 export const some = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 // "BW + weight, 3 × 6, rest 2:30". "timed" is the setting for work times. The time stays on one line with its word.
-export function describe({ sets, different, rest, added, sides, work }, { count }, timed = true) {
+// "within" a "circuit" or "superset" the number of sets and the rest are said once, for all of them: "BW + weight, 6 reps".
+export function describe({ sets, different, rest, added, sides, work }, { count }, timed = true, within) {
   const unit = count === "time" ? " s" : "";
-  const target = different ? `${sets.join(", ")}${unit || " reps"}` : `${sets.length} × ${sets[0]}${unit}`;
+  const target = different ? `${sets.join(", ")}${unit || " reps"}` : within ? `${sets[0]}${unit || (sets[0] === 1 ? " rep" : " reps")}` : `${sets.length} × ${sets[0]}${unit}`;
+  if (within) return [added && "BW + weight", target, sides && "each side", within === "circuit" && timed && work && `${clock(work)}\u00a0work`].filter(Boolean).join(", ");
   return [added && "BW + weight", target, sides && "each side", timed && work && `${clock(work)}\u00a0work`, rest ? `rest\u00a0${clock(rest)}` : "no rest"].filter(Boolean).join(", ");
 }
 
 // A guess: 4 seconds a rep, the rests, and 2 minutes to get ready for each exercise. To the nearest 5 minutes.
-export function minutes({ exercises }, exerciseOf, timed = true) {
-  const seconds = exercises.reduce((sum, { exercise, sets, rest, sides, work }) => {
+export function minutes({ exercises, circuit }, exerciseOf, timed = true) {
+  const seconds = exercises.reduce((sum, plan) => {
+    const { exercise, sets, sides, work } = plan;
     const each = (exerciseOf(exercise).count === "time" ? 1 : 4) * (sides ? 2 : 1);
-    return sum + 120 + sets.reduce((all, n) => all + (timed && work ? work * (sides ? 2 : 1) : n * each) + rest, 0);
-  }, 0);
+    const last = (circuit ? exercises : matesOf(exercises, plan)).at(-1) === plan;
+    const rest = circuit ? (last ? circuit.after : circuit.between) : last ? plan.rest : plan.move;
+    return sum + (circuit ? 0 : 120) + sets.reduce((all, n) => all + (timed && work ? work * (sides ? 2 : 1) : n * each) + rest, 0);
+  }, circuit ? 60 : 0);
   return Math.max(5, Math.round(seconds / 300) * 5);
 }
 
@@ -106,3 +122,6 @@ export async function loadPrograms(data, settings) {
     }),
   };
 }
+
+// How big a workout is, in the same words everywhere.
+export const sizeOf = ({ circuit, exercises }) => (circuit ? `Circuit, ${some(circuit.rounds, "round")}` : some(exercises.length, "exercise"));

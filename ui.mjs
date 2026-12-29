@@ -43,6 +43,7 @@ export function ring(look = "") {
     write(above, now.above);
     write(time, now.time);
     el.classList.toggle("ring-hours", now.time.length > 5); // 1:06:40 would touch the ring
+    el.classList.toggle("ring-long", now.time.length === 5); // 58:54
     write(below, now.below);
   } };
 }
