@@ -17,8 +17,6 @@ h2 { font-size: var(--size-body); font-weight: var(--weight-strong); }
   display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr);
   padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) calc(var(--tap) + var(--space-6) * 2 + env(safe-area-inset-bottom));
 }
-/* The first screen of a tab: a little of its own color behind the title. */
-.tab-top { background: linear-gradient(color-mix(in srgb, var(--tone) 50%, var(--bg)), var(--bg)) no-repeat top / 100% calc(7.5rem + env(safe-area-inset-top)); }
 .card { background: var(--surface); border-radius: var(--radius-card); padding: var(--space-4); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .row > * { min-width: 0; overflow-wrap: anywhere; }

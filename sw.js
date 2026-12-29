@@ -1,9 +1,9 @@
 // Keeps a copy of the whole app on the phone, so it opens without internet.
 // Between the lines: made by "npm run offline". Don't edit by hand.
 // ---
-const CACHE = "kraft-c188c134d655";
+const CACHE = "kraft-e0cc9025ab50";
 const FILES = {
-  "app.mjs": "sha256-AfMT25pRvD0CVSgvfHrFsWghoq7aKIHhMKzGtJHFW2w=",
+  "app.mjs": "sha256-MANURjpygZyLyYYbp/D9Ux7oBDCnFwfiVpEkks622hI=",
   "backup.mjs": "sha256-4TtO9LpPXYlA95usUuoaeX3j3470TH/tQP7iVFncxq0=",
   "data.mjs": "sha256-PsyYZLsH9sGwbIyyEpLIM1+fLye+4rhH0WDvCCuFm9I=",
   "drafts.mjs": "sha256-5AvHihObfG+UIth2O+ljySG0yNkK9+k/xlabqfu2kio=",
@@ -36,11 +36,11 @@ const FILES = {
   "sessions.mjs": "sha256-KKZl724N99HEh4ukJtD/8HxXOSKj6bU6lDmzOx+4mxU=",
   "settings.mjs": "sha256-p8LijdA4oxc1IvXMpUSQtsMPTbjiAr9t0AbsN7crwWk=",
   "signals.mjs": "sha256-XIr+J6/mWXKX5d4kOoL8biDTQ2FgjoaKbWBmLGVhGas=",
-  "styles/components.css": "sha256-TeLw9LUFdrF7iIQdieN9N7CEE0tqoQeaqmsC6k5a3Y0=",
+  "styles/components.css": "sha256-0R3J7n0Ou4twBO+3pysL6OFcMLu+zVy+NBkKdq84PHY=",
   "styles/tokens.css": "sha256-Hby59zDhNofYxBQFTwYDsQGW+2LNbqR+Y4a/lQQLbH8=",
   "timers.mjs": "sha256-pPCT0AWA5/1nsYqpgglOi5yzzCHolPfULfhyH2DresQ=",
   "ui.mjs": "sha256-NTAqUzb3gggxnrmps5NB0J7KMnDvRz48eWO88vJg+0A=",
-  "version.mjs": "sha256-i8gVhlcMqWDcNTLLShTNvCwOw+hu/u/8hwLOz8OGP48="
+  "version.mjs": "sha256-TXAPlIU0yW/i0nfgcW3qscd43Tl3ovIQZSfIJ4x1xEg="
 };
 // ---
 

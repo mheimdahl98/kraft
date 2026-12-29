@@ -16,9 +16,6 @@ import { h } from "./ui.mjs";
 
 // The part before the slash is the tab that lights up. Each finds its own way from there.
 const TABS = { workout: workoutScreen, timer: timerScreen, habit: habitScreen, program: programScreen };
-// The color at the top of its first screen. Not blue: that means selected.
-const TONES = { workout: "tone-coral", timer: "tone-orange", habit: "tone-green", program: "tone-purple" };
-const VIEWS = ["week", "month", "year"]; // of the calendar: still the first screen of Habit
 const main = document.getElementById("screen");
 
 function start(app) {
@@ -33,10 +30,6 @@ function start(app) {
       else tab.removeAttribute("aria-current");
     }
     main.replaceChildren(...parts);
-    const opens = !parts.running && !parts.grown && (!rest[0] || name !== first || (name === "habit" && VIEWS.includes(rest[0])));
-    main.classList.remove(...Object.values(TONES));
-    main.classList.toggle("tab-top", opens);
-    if (opens) main.classList.add(TONES[name]);
     main.classList.toggle("running", Boolean(parts.running)); // full screen, without the tabs
     for (const el of [tabs, ...tabs.children]) el.style.opacity = "";
     app.grown(Boolean(parts.grown));
