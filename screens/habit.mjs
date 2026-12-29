@@ -6,6 +6,7 @@
 //   day/D                        one day
 //   day/D/fix/S                  correcting a workout of that day
 //   day/D/add, day/D/add/P/W     a workout you forgot to log
+//     .../swap/X, .../more       in both: swapping an exercise and adding one, each with the screens to find it under it
 //   weight, exercises, exercise/X, settings
 import { CATEGORIES, search } from "../exercises.mjs";
 import { barsOf, blanksBefore, dateOf, exercisesDone, hours, isDay, lineOf, monthOf, monthStart, proteinGoal, timesOf, totals, weekOf, weightIn, yearDots } from "../habits.mjs";
@@ -13,7 +14,8 @@ import { numberRow, openWheels } from "../picker.mjs";
 import { longClock, minutes, some } from "../programs.mjs";
 import { bestOf, dayOf, gain, lastWords, loadKind, loadText } from "../sessions.mjs";
 import { whileShown } from "../signals.mjs";
-import { ask, chevron, choice, dayText, figure, h, heading, linked, linkRow, notSaved, pictureOf, svg } from "../ui.mjs";
+import { ask, chevron, choice, dayText, figure, h, heading, linked, linkRow, notSaved, pictureOf, sheetOf, svg } from "../ui.mjs";
+import { arrive, clearSearch, finding, swapList } from "./exercises.mjs";
 import { settings } from "./settings.mjs";
 
 const TAB = "#habit";
@@ -292,7 +294,7 @@ function progress(app, id) {
 // One day
 
 function dayScreens(app, [day, what, ...rest]) {
-  if (what === "fix") return fix(app, day, rest[0]);
+  if (what === "fix") return fix(app, day, rest);
   if (what === "add") return rest.length ? add(app, day, rest) : pick(app, day);
   return oneDay(app, day);
 }
@@ -319,7 +321,7 @@ function oneDay(app, day) {
       h("div", { class: "list-row list-plain" }, pictureOf(app, e), h("span", {}, nameOf(app, e), h("span", { class: "muted" }, lastWords(e)))))),
   ]);
   const change = (s) => [
-    ...(s.timer ? [] : [h("a", { class: "button", href: `${here}/fix/${s.id}`, ...(list.length > 1 ? { "aria-label": `Correct the numbers of ${s.name}` } : {}) }, "Correct the numbers")]),
+    ...(s.timer ? [] : [h("a", { class: "button", href: `${here}/fix/${s.id}`, ...(list.length > 1 ? { "aria-label": `Correct workout, ${s.name}` } : {}) }, "Correct workout")]),
     h("button", { type: "button", class: "button button-danger", ...(list.length > 1 ? { "aria-label": `Delete ${s.name} from history` } : {}),
       onclick: () => ask(`Delete ${s.name}?`, s.timer ? `The result of ${textOf(day)} is removed from Habit. Your timers and favorites stay the same.` : `Its sets on ${textOf(day)} are removed from Habit and from your progress. Your program stays the same.`, "Delete from history", () => remove(s)) }, "Delete from history"),
   ];
@@ -355,25 +357,26 @@ function pick(app, day) {
   ];
 }
 
-function add(app, day, [programId, workoutId]) {
+function add(app, day, [programId, workoutId, ...more]) {
   const program = app.programs.get(programId);
   const workout = program?.workouts.find((w) => w.id === workoutId);
   if (!workout) return `${TAB}/day/${day}`;
   const last = app.sessions.done().findLast((s) => s.workout === workout.id);
   const long = last ? Math.max(1, Math.round((last.end - last.start) / 60e3)) : minutes(workout, app.exercises.get, app.settings.get("work"));
-  return form(app, day, "Add workout", () => app.sessions.forgotten(program, workout, day, long, Date.now()));
+  return form(app, day, [`add/${program.id}/${workout.id}`, ...more], "Add workout", () => app.sessions.forgotten(program, workout, day, long, Date.now()));
 }
-function fix(app, day, id) {
+function fix(app, day, [id, ...more]) {
   const session = app.sessions.get(id);
-  return session?.day === day && !session.timer ? form(app, day, "Save changes", () => structuredClone(session)) : `${TAB}/day/${day}`;
+  return session?.day === day && !session.timer ? form(app, day, [`fix/${id}`, ...more], "Save changes", () => structuredClone(session)) : `${TAB}/day/${day}`;
 }
 
-// The numbers of a whole workout, for correcting it or adding it afterwards.
-function form(app, day, yes, make) {
-  const address = location.hash;
+// A whole workout, for correcting it or adding it afterwards. "place" is its address, and what is open under it.
+function form(app, day, [place, step, ...rest], yes, make) {
   const back = `${TAB}/day/${day}`;
+  const address = `${back}/${place}`;
   if (fixing?.address !== address) fixing = { address, session: make() };
   const { session } = fixing;
+  if (step) return changing(app, session, address, day, [step, ...rest]);
   const problem = h("p", { class: "problem", role: "alert" });
   const top = heading(session.name, "Cancel", back);
   top.querySelector(".link").addEventListener("click", () => { fixing = undefined; });
@@ -402,17 +405,71 @@ function form(app, day, yes, make) {
     }
   }
   const button = h("button", { type: "button", class: "button button-main", onclick: save }, yes);
+  const cards = h("div", { class: "results" });
+  function show() {
+    const changed = () => { problem.textContent = ""; };
+    cards.replaceChildren(
+      ...session.exercises.map((entry) => entryForm(app, entry, changed, () => change(entry))),
+      h("section", { class: "card", "aria-label": "More exercises" }, h("a", { class: "list-row", href: `${address}/more` }, h("span", {}, "Add exercise"), h("span", { class: "icon icon-plus" }))));
+  }
+  function change(entry) {
+    const name = nameOf(app, entry);
+    const find = () => cards.querySelector(`[data-id="${entry.id}"] .link`);
+    const sheet = sheetOf({ "aria-label": `Change ${name}`, onclose: () => { sheet.remove(); find()?.focus({ preventScroll: true }); } },
+      h("div", { class: "row" }, h("h2", {}, name), h("button", { type: "button", class: "link", onclick: () => sheet.close() }, "Cancel")),
+      h("div", { class: "stack" },
+        h("a", { class: "button", href: `${address}/swap/${entry.id}`, onclick: () => sheet.close() }, "Swap exercise"),
+        // The last one stays: without it there is no workout. "Delete from history" is for that.
+        ...(session.exercises.length > 1 ? [h("button", { type: "button", class: "button button-danger", onclick: remove }, "Remove exercise")] : [])));
+    function remove() {
+      const at = session.exercises.indexOf(entry);
+      session.exercises.splice(at, 1);
+      problem.textContent = "";
+      show();
+      sheet.close();
+      cards.querySelectorAll("[data-id] .link")[Math.min(at, session.exercises.length - 1)].focus({ preventScroll: true });
+    }
+    document.body.append(sheet);
+    sheet.showModal();
+    sheet.focus();
+  }
+  show();
   const long = Math.max(1, Math.round((session.end - session.start) / 60e3));
   return [
     top,
     h("p", { class: "muted" }, `Done on ${textOf(day)}. Tap a number to change it.`),
     h("section", { class: "card numbers" }, numberRow("length", "Time", long, (now) => { session.end = session.start + now * 60e3; })),
-    ...session.exercises.map((entry) => entryForm(app, entry, () => { problem.textContent = ""; })),
-    problem, button,
+    cards, problem, button,
   ];
 }
 
-function entryForm(app, entry, changed) {
+// Swapping or adding an exercise in it. It is all kept with the rest, and saved with it.
+function changing(app, session, address, day, [step, ...rest]) {
+  const { sessions } = app;
+  const plans = app.programs.get(session.program)?.workouts.find((w) => w.id === session.workout)?.exercises;
+  const chosen = (entry, at, gone) => async () => {
+    session.exercises.splice(at, gone, entry());
+    const { id } = session.exercises[at];
+    clearSearch();
+    await arrive(app, address);
+    const card = document.querySelector(`main [data-id="${id}"]`);
+    card?.scrollIntoView({ block: "center" });
+    card?.querySelector(".link").focus({ preventScroll: true });
+  };
+  if (step === "more") return finding(app, `${address}/more`, address, rest, "Add exercise",
+    (exercise) => chosen(() => sessions.pastEntry(session, exercise, undefined, plans), session.exercises.length, 0)());
+  const [id, deeper, ...far] = rest;
+  const at = session.exercises.findIndex((e) => e.id === id);
+  if (step !== "swap" || at < 0) return address;
+  const old = session.exercises[at];
+  const here = `${address}/swap/${id}`;
+  const choose = (exercise) => (exercise.id === old.exercise ? app.go(address) : chosen(() => sessions.pastEntry(session, exercise, old, plans), at, 1)());
+  if (deeper === "add") return finding(app, `${here}/add`, here, far, `Swap ${nameOf(app, old)}`, choose);
+  if (deeper) return here;
+  return swapList(app, old, { back: address, here, choose, last: (e) => sessions.before(e), when: sessions.lastTime, about: `Only for ${textOf(day)}. Your program stays the same.` });
+}
+
+function entryForm(app, entry, changed, open) {
   const load = loadKind(entry);
   const timed = entry.count === "time";
   const name = nameOf(app, entry);
@@ -447,8 +504,10 @@ function entryForm(app, entry, changed) {
           h("button", { type: "button", class: "field", "data-name": `${i} ${n}`, "aria-label": `${name}, set ${i + 1}, ${headings[n + 1]}, ${text}`, onclick: () => change(i) }, text)))));
   }
   show();
-  return h("section", { class: "card", "aria-label": name },
-    h("h2", {}, pictureOf(app, entry), " ", name),
+  const called = h("h2", {}, name);
+  return h("section", { class: "card", "aria-label": name, "data-id": entry.id },
+    h("div", { class: "row entry-head" }, pictureOf(app, entry), h("div", {}, called, ...(entry.instead ? [h("p", { class: "muted" }, `Instead of ${entry.instead}`)] : [])),
+      h("button", { type: "button", class: "link", "aria-label": `Change ${name}`, onclick: open }, "Change")),
     numberRow("sets", "Sets", entry.sets.length, (count) => {
       while (entry.sets.length > count) entry.sets.pop();
       while (entry.sets.length < count) {

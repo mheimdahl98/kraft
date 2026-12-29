@@ -2,7 +2,8 @@
 //
 // Plan: { type, and its numbers in seconds or counts }. A Mix has { parts: [{ id, ...plan } or { id, type: "rest", time }], repeat }
 // Run:  { id, key, plan, name (of the favorite, or null), from (the screen it was started on), start (when the work began or will, ms),
-//         held (ms paused before), paused (since when, or null), marks: [{ at (seconds), in (the stretch it was tapped in) }] }
+//         held (ms paused before), paused (since when, or null), marks: [{ at (seconds), in (the stretch it was tapped in) }],
+//         extra (only when time was added): { [number of the stretch, or "limit <turn>-<part>" of a For time]: seconds } }
 // Everything on the screen is worked out from these and the clock, so it is right after the phone was locked.
 import { clock, longClock, some } from "./programs.mjs";
 
@@ -62,14 +63,17 @@ export function totalOf(plan) {
   return plan.limit || undefined;
 }
 
+const limitOf = ({ turn = 1, part = 1 }) => `limit ${turn}-${part}`;
+
 // The timeline: every stretch of work or rest, one after another, in seconds from the start. Only For time depends on when
 // you tapped: until then its round goes on to the limit, and what comes after it moves up once it is done.
 
-export function timeline(plan, marks = []) {
+export function timeline(plan, marks = [], extra = {}) {
   const all = [];
   let t = 0;
   const nameFor = ({ turn = 1, part = 1, round, block }) => [turn, part, round ?? block].join("-"); // of a stretch where you tap rounds
-  const add = (kind, length, more) => {
+  const add = (kind, planned, more) => {
+    const length = planned > 0 ? planned + (extra[all.length] ?? 0) : 0;
     if (length > 0) all.push({ kind, from: t, to: t + length, ...more });
     t += Math.max(0, length);
   };
@@ -94,7 +98,7 @@ export function timeline(plan, marks = []) {
       }
     },
     "for-time"({ limit, rounds, rest }, place) {
-      const more = { type: "for-time", rounds, began: t, limit: limit ? t + limit : Infinity, ...place };
+      const more = { type: "for-time", rounds, began: t, limit: limit ? t + limit + (extra[limitOf(place)] ?? 0) : Infinity, ...place };
       for (let round = 1; round <= rounds && t < more.limit; round++) {
         const id = nameFor({ ...place, round });
         const at = marks.find((m) => m.in === id)?.at;
@@ -111,8 +115,8 @@ export function timeline(plan, marks = []) {
 
 const known = new WeakMap(); // the timeline of a run, until another round is tapped
 function timelineOf(run) {
-  const marks = run.marks.map((m) => m.at).join();
-  if (known.get(run)?.marks !== marks) known.set(run, { marks, all: timeline(run.plan, run.marks) });
+  const marks = JSON.stringify([run.marks.map((m) => m.at), run.extra]);
+  if (known.get(run)?.marks !== marks) known.set(run, { marks, all: timeline(run.plan, run.marks, run.extra) });
   return known.get(run).all;
 }
 
@@ -131,9 +135,26 @@ export function where(run, now) {
   if (i < 0) return { over: true, at: end };
   const { part, turn } = all[i];
   const next = part && all.slice(i).find((s) => s.part !== part || s.turn !== turn);
-  return { ...all[i], at, left: all[i].to - at, total: end - at, next: next && run.plan.parts[next.part - 1] };
+  const added = run.extra?.[keyOf({ ...all[i], number: i })] ?? 0;
+  return { ...all[i], number: i, added, at, left: all[i].to - at, total: end - at, next: next && run.plan.parts[next.part - 1] };
 }
 export const startNow = (run, now) => { if (secondsOf(run, now) < 0) run.start = now; };
+// More or less time for the stretch it is in, and only for this one. For time gets another limit.
+export const canAdd = (place) => !place.over && place.kind !== "ready" && place.limit !== Infinity || (place.kind === "rest" && place.type === "for-time");
+const countsUp = ({ kind, type }) => kind === "work" && type === "for-time";
+const keyOf = (place) => (countsUp(place) ? limitOf(place) : place.number);
+export function stepOf(place) { // seconds for one tap. From the length without what was added, so + undoes −
+  const length = (countsUp(place) ? place.limit - place.began : place.to - place.from) - place.added;
+  return length >= 300 ? 60 : length >= 60 ? 15 : 5;
+}
+export function addTime(run, by, now) {
+  const place = where(run, now);
+  if (!canAdd(place)) return;
+  const room = LONGEST - (timelineOf(run).at(-1).to === Infinity ? 0 : timelineOf(run).at(-1).to);
+  const key = keyOf(place);
+  const change = Math.max(Math.min(by, room, place.kind === "rest" && place.type === "for-time" ? place.limit - place.to : Infinity), -place.left, 0.1 - (place.to - place.from)); // at most until now; it never disappears
+  run.extra = { ...run.extra, [key]: (run.extra?.[key] ?? 0) + change };
+}
 export const pause = (run, now) => { run.paused ??= now; };
 export function goOn(run, now) {
   if (run.paused === null) return;
@@ -208,7 +229,7 @@ export function resultOf(run) {
   const time = longClock(seconds);
   if (plan.type !== "mix") {
     const { short, over, lines } = partResult(run, plan, all);
-    const about = plan.type !== "for-time" ? describe(plan) : plan.limit ? `Limit ${clock(plan.limit)}${over ? " reached" : ""}` : "No time limit";
+    const about = plan.type !== "for-time" ? describe(plan) : plan.limit ? `Limit ${clock(Math.round(plan.limit + (run.extra?.[limitOf({})] ?? 0)))}${over ? " reached" : ""}` : "No time limit";
     return { seconds, time, short, about: withType(run, about), lines: lines.length > 1 ? lines : [] };
   }
   const lines = [];
@@ -243,7 +264,7 @@ export async function loadTimers(data) {
   const all = (await data.all("timers")).filter(isTimer);
   const last = new Map(all.filter((t) => Object.hasOwn(TIMERS, t.id)).map((t) => [t.id, t.plan]));
   const favorites = all.filter((t) => typeof t.name === "string" && Number.isFinite(t.made)).sort((a, b) => a.made - b.made);
-  let run = all.find((t) => t.id === "run" && [t.start, t.held].every(Number.isFinite) && Array.isArray(t.marks) && t.marks.every((m) => Number.isFinite(m?.at) && typeof m.in === "string") && !problemOf(t.plan));
+  let run = all.find((t) => t.id === "run" && [t.start, t.held].every(Number.isFinite) && Array.isArray(t.marks) && t.marks.every((m) => Number.isFinite(m?.at) && typeof m.in === "string") && Object.values(t.extra ?? {}).every(Number.isFinite) && !problemOf(t.plan));
   // One after another. Another opened copy may have started its own timer since: that one is left alone.
   let saving = Promise.resolve();
   const inTurn = (work) => { const result = saving.then(work); saving = result.catch(() => {}); return result; };

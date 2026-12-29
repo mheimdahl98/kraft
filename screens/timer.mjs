@@ -11,8 +11,8 @@ import { ordered } from "../moving.mjs";
 import { numberRow, openWheels } from "../picker.mjs";
 import { cleaned, clock, longClock } from "../programs.mjs";
 import { allowSound, beep, keepAwake, whileShown } from "../signals.mjs";
-import { asPart, asWorkout, describe, goOn, nameOf, pause, problemOf, resultOf, roundDone, startNow, TIMERS, totalOf, undoRound, where, wordsOf } from "../timers.mjs";
-import { ask, chevron, h, heading, linked, notSaved, ring, settle } from "../ui.mjs";
+import { addTime, canAdd, stepOf, asPart, asWorkout, describe, goOn, nameOf, pause, problemOf, resultOf, roundDone, startNow, TIMERS, totalOf, undoRound, where, wordsOf } from "../timers.mjs";
+import { dialWith, ask, chevron, h, heading, linked, notSaved, ring, settle } from "../ui.mjs";
 
 const TAB = "#timer";
 const NOW = "#timer/now";
@@ -250,6 +250,13 @@ function editFavorite(app, saved, rest) {
 function running(app, run) {
   const { timers } = app;
   const dial = ring("ring-large");
+  const around = dialWith(dial.el, (sign) => {
+    const now = Date.now();
+    const place = where(run, now);
+    if (!place.over && place.from === stretch) addTime(run, sign * stepOf(place), now); // not the part after it
+    timers.keep();
+    show();
+  });
   const [sub, line] = [h("p", { class: "muted" }), h("p", { class: "muted" })];
   const count = h("span", { class: "big", "aria-live": "polite" }, "0 rounds");
   const button = (text, act, look = "") => h("button", { type: "button", class: `button ${look}`, onclick: () => { act(Date.now()); timers.keep(); show(); } }, text);
@@ -283,6 +290,7 @@ function running(app, run) {
     dial.el.classList.toggle("ring-rest", kind !== "work");
     dial.el.classList.toggle("ring-paused", paused);
     dial.show({ left: words.part, done: words.place.limit === Infinity && kind === "work" ? 1 : undefined, above: words.above, time: words.time, below: paused ? "Paused" : words.below });
+    around.show(canAdd(words.place) ? stepOf(words.place) : 0, kind === "rest" ? "Rest" : "Time");
     write(sub, words.sub);
     write(line, kind !== "ready" ? words.line : app.settings.get("sounds") ? "Keep the phone unlocked to hear the beeps." : "Timer sounds are off in Settings.");
     line.classList.toggle("unseen", !line.textContent);
@@ -303,7 +311,7 @@ function running(app, run) {
     shown = next;
   }
   whileShown(dial.el, show);
-  const screen = [h("div", {}, h("h1", {}, run.name ?? nameOf(run.plan)), sub, spoken), dial.el, slot, actions];
+  const screen = [h("div", {}, h("h1", {}, run.name ?? nameOf(run.plan)), sub, spoken), around.el, slot, actions];
   screen.running = true;
   return screen;
 }

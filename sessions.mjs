@@ -3,6 +3,8 @@
 // Session: { id, workout (id, or null when free), program, name, tone, start, end (ms, null while under way), day (of the start),
 //            rest: { end, length } or null, run or null, exercises: [entry] }
 //            run: { entry, kind ("ready", "work" or "rest"), set (being done, or just done while resting), side, start (of this kind), paused (when, or null), held (seconds of the first side), open (sets have no time limit) }
+//                 only when needed: extra (seconds added to this part), wait (true: until you tap Start), then ("rest": what comes after getting ready)
+//            paused (since when) and resumed (the last time), only while under way. After a pause "start" moves up, so end - start is the time you trained.
 //            timer: { short, lines } when it was a timer: then there are no exercises
 //            saved (a new id with every save: tells whether another opened copy changed it)
 // Entry:   { id, exercise (id), plan (id in Program, if it came from there), and a copy of its name, category, with and count; sets, different, rest (s), added, sides, work (s, 0 for none),
@@ -56,7 +58,7 @@ export const nextSet = ({ sets }) => sets.findIndex((s) => !s.at);
 export const isDone = (entry) => !entry.skipped && nextSet(entry) < 0;
 export const isSettled = (entry) => entry.skipped || isDone(entry);
 // A hold that stopped early keeps what it was meant to be.
-export const heldFor = (set, seconds) => { if (seconds < set.amount) Object.assign(set, { goal: set.amount, amount: seconds }); };
+export const heldFor = (set, seconds) => { if (seconds < set.amount) Object.assign(set, { goal: set.goal ?? set.amount, amount: seconds }); };
 const plannedOf = ({ sets }) => ({ sets: sets.length, goals: sets.map((s) => s.goal ?? s.amount) });
 export const asPlan = ({ sets, different, rest, added, sides, work }) => ({ sets: sets.map((s) => s.goal ?? s.amount), different, rest, added, sides, work });
 
@@ -95,13 +97,13 @@ export function setSetCount(entry, count) {
 
 // Rest. Counted from a saved end time, so it is right after the phone was locked.
 
-export const restLeft = ({ rest }, now) => (rest ? Math.max(0, (rest.end - now) / 1000) : 0);
+export const restLeft = ({ rest, paused }, now) => (rest ? Math.max(0, (rest.end - (paused ?? now)) / 1000) : 0);
 export function startRest(session, seconds, from) {
   session.rest = seconds > 0 ? { end: from + seconds * 1000, length: seconds } : null;
 }
 export function changeRest(session, by, now) {
   const left = restLeft(session, now) + by;
-  session.rest = left > 0 ? { end: now + left * 1000, length: Math.max(session.rest.length, Math.ceil(left)) } : null;
+  session.rest = left > 0 ? { end: (session.paused ?? now) + left * 1000, length: Math.max(session.rest.length, Math.ceil(left)) } : null;
 }
 
 // One tap runs a whole exercise: get ready, work (or hold), rest, work, until the last set. With "each side", once more for the
@@ -115,34 +117,42 @@ export function startRun(session, entry, now, open = false) {
 }
 export function runAt({ run, exercises }, now) {
   const entry = exercises.find((e) => e.id === run.entry);
-  const length = run.kind === "ready" ? READY : run.kind === "rest" ? entry.rest : run.open ? Infinity : workOf(entry, run.set);
-  const gone = ((run.paused ?? now) - run.start) / 1000;
+  const length = Math.max(0, (run.kind === "ready" ? READY : run.kind === "rest" ? entry.rest : run.open ? Infinity : workOf(entry, run.set)) + (run.extra ?? 0));
+  const gone = run.wait ? 0 : ((run.paused ?? now) - run.start) / 1000;
   return { ...run, entry, length, gone, left: Math.min(length, Math.max(0, length - gone)) };
 }
-const go = (session, kind, start, more = {}) => Object.assign(session.run, { kind, start, paused: null }, more);
+function go({ run }, kind, start, more = {}) {
+  for (const key of ["extra", "wait", "then"]) delete run[key];
+  Object.assign(run, { kind, start, paused: null }, more);
+}
 
-// The work of one side is over. "seconds" is how long a hold lasted, when it stopped early.
-function worked(session, at, seconds = null) {
+// The work of one side is over. "seconds" is how long a hold lasted, when it stopped early. "early": what comes next waits for Start.
+function worked(session, at, { seconds = null, early = false } = {}) {
+  const wait = early ? { wait: true } : {};
   const { run } = session;
   const { entry } = runAt(session, at);
-  const held = seconds === null ? run.held : Math.min(seconds, run.held ?? seconds);
-  if (entry.sides && run.side === 1) return go(session, "ready", at, { side: 2, held });
+  // What the shorter side lasted. The first side is remembered: more or less time on the second must not change it.
+  const full = entry.count === "time" && entry.sides && run.side === 1 ? entry.sets[run.set].amount : null;
+  const held = seconds === null ? run.held ?? full : Math.min(seconds, run.held ?? seconds);
+  if (entry.sides && run.side === 1) return go(session, "ready", at, { side: 2, held, ...wait });
   if (held !== null) heldFor(entry.sets[run.set], held);
   tickSet(entry, run.set, at);
   if (nextSet(entry) < 0) {
     session.run = null;
-    return startRest(session, entry.rest, at);
+    session.rest = null; // nothing left to rest for in this exercise
+    return undefined;
   }
-  return entry.rest ? go(session, "rest", at, { held: null }) : go(session, "work", at, { set: nextSet(entry), side: 1, held: null });
+  if (entry.rest) return early ? go(session, "ready", at, { held: null, then: "rest", ...wait }) : go(session, "rest", at, { held: null });
+  return go(session, early ? "ready" : "work", at, { set: nextSet(entry), side: 1, held: null, ...wait });
 }
 // Goes on to where it should be by now. Gives what began last: "work", "ready", "rest" or "end", or nothing when nothing changed.
 export function moveRun(session, now) {
   let began;
-  while (session.run && !session.run.paused) {
+  while (session.run && !session.run.paused && !session.run.wait) {
     const { kind, start, length, entry } = runAt(session, now);
     const end = start + length * 1000;
     if (now < end) break;
-    if (kind === "ready") go(session, "work", end);
+    if (kind === "ready") go(session, session.run.then ?? "work", end);
     else if (kind === "rest") go(session, "work", end, { set: nextSet(entry), side: 1 });
     else worked(session, end);
     began = session.run?.kind ?? "end";
@@ -151,26 +161,71 @@ export function moveRun(session, now) {
 }
 // A set without a limit can't be paused: nothing counts down, and there would be no way to go on.
 export function pauseRun({ run }, now) {
-  if (!(run.open && run.kind === "work")) run.paused ??= now;
+  if (!(run.open && run.kind === "work") && !run.wait) run.paused ??= now;
 }
 export function resumeRun({ run }, now) {
   run.start += now - run.paused;
   run.paused = null;
 }
+
+// Pausing the whole workout: its time, a rest, and an exercise that runs. A set without a limit goes on: it has no time to hold.
+export const trainedFor = ({ start, paused }, now) => Math.max(0, (paused ?? now) - start);
+export function pauseWorkout(session, now) {
+  if (session.paused) return;
+  session.paused = now;
+  if (session.run) pauseRun(session, now);
+}
+export function resumeWorkout(session, now) {
+  const { paused, run, rest } = session;
+  if (!paused) return;
+  session.start += now - paused;
+  if (rest) rest.end += now - paused;
+  if (run?.paused === paused) resumeRun(session, now); // not one you had paused by itself
+  delete session.paused;
+  session.resumed = now;
+}
+
 // Ends the work before its time. A hold is logged with its whole seconds; before the first one there is nothing to log.
 export function endWork(session, now) {
-  const { entry, gone } = runAt(session, now);
-  if (entry.count !== "time") return worked(session, now);
-  return gone >= 1 ? worked(session, now, Math.floor(gone)) : undefined;
+  const { entry, gone, open } = runAt(session, now);
+  if (entry.count !== "time") return worked(session, now, { early: !open }); // without a limit this is just how a set ends
+  return gone >= 1 ? worked(session, now, { seconds: Math.floor(gone), early: true }) : undefined;
+}
+export const endRest = (session, now) => go(session, "ready", now, { set: nextSet(runAt(session, now).entry), side: 1, wait: true });
+// Start, after something was ended early: 3 seconds, and then what was waiting.
+export const startNext = (session, now) => go(session, "ready", now, session.run.then ? { then: session.run.then } : {});
+
+// More or less time for the part that counts now, and only for this one. A hold is logged with the time it really took.
+export const canAdd = ({ kind, open }) => kind === "rest" || (kind === "work" && !open);
+export function addToRun(session, by, now) {
+  const { entry, kind, set, side, held, gone, left, length } = runAt(session, now);
+  const { run } = session;
+  if (!canAdd(run)) return;
+  if (kind === "work" && entry.count === "time") {
+    const it = entry.sets[set];
+    const was = it.amount;
+    const goal = it.goal ?? was;
+    it.amount = Math.max(1, Math.ceil(gone), was + by);
+    if (it.amount === goal) delete it.goal;
+    else it.goal = goal;
+    if (side === 2 && it.amount > was) run.held = held ?? was; // the first side was shorter
+    return;
+  }
+  run.extra = (run.extra ?? 0) + Math.max(-left, Math.min(by, 3600 - length));
 }
 // Stops the whole run. Sets that are done stay, and so do the seconds of a hold under way.
 export function stopRun(session, now) {
   const { entry, kind, set, side, held, gone } = runAt(session, now);
   const seconds = kind === "work" && gone >= 1 ? Math.floor(gone) : 0;
   const kept = seconds && held ? Math.min(seconds, held) : seconds || held || (side === 2 && entry.sets[set].amount);
-  if (entry.count === "time" && kind !== "rest" && kept) {
+  if (entry.count === "time" && kind !== "rest" && session.run.then !== "rest" && kept) {
     heldFor(entry.sets[set], kept);
     tickSet(entry, set, now);
+  }
+  const it = entry.sets[set];
+  if (it && !it.at && it.goal !== undefined) { // time added to a set that was not done doesn't stay
+    it.amount = it.goal;
+    delete it.goal;
   }
   session.run = null;
   session.rest = null;
@@ -186,14 +241,19 @@ export function fitRun(session, now, just) {
     return;
   }
   const set = entry.sets[run.set];
-  const paused = run.paused === null ? null : now;
-  if (run.kind === "rest" && entry.sets[just]?.at) {
-    go(session, "rest", now, { set: just, paused });
+  // A pause of its own stays one, and one of the whole workout ends with it.
+  const own = run.paused !== null && run.paused !== session.paused;
+  const paused = own ? now : session.paused ?? null;
+  const from = paused ?? now;
+  const resting = run.kind === "rest" || run.then === "rest";
+  if (resting && entry.sets[just]?.at) {
+    go(session, "rest", from, { set: just, paused });
     return;
   }
-  if (run.kind === "rest" ? set?.at : set && !set.at) return;
-  const rests = run.kind !== "rest" && set?.at && entry.rest;
-  go(session, rests ? "rest" : "ready", now, { set: rests ? run.set : nextSet(entry), side: 1, held: null, paused });
+  if (resting ? set?.at : set && !set.at) return;
+  const rests = !resting && set?.at && entry.rest;
+  const waits = run.wait && !rests; // what waited for Start still does
+  go(session, rests ? "rest" : "ready", from, { set: rests ? run.set : nextSet(entry), side: 1, held: null, ...(waits ? { wait: true } : { paused }) });
 }
 // Another rest or work time, also while it counts. When more than the new time is gone already, that part ends now: without this, all
 // that "should" have happened since then would be logged too. A set that gets a limit, or loses it, counts from the start again.
@@ -280,10 +340,13 @@ export async function loadSessions(data, exercises, settings) {
 
   // An exercise with everything filled in. "plan" is what Program asks for, or what the exercise it replaces had.
   // "from" is where last time's numbers are looked up.
+  const askedOf = (plan) => ({ sets: plan.sets, different: plan.different, rest: plan.rest, added: plan.added, sides: plan.sides, work: plan.work ?? 0 });
+  // The place in Program that asks for this exercise, unless another exercise in the workout has it.
+  const placeFor = (plans, exercise, others) => plans.find((p) => p.exercise === exercise.id && !others.some((e) => e.plan === p.id));
   function entryFor(exercise, { plan, workout, from } = {}) {
     const here = lastHere(exercise.id, workout, plan?.id, from);
     const old = here || lastEntry(exercise.id, from);
-    const asked = plan ? { sets: plan.sets, different: plan.different, rest: plan.rest, added: plan.added, sides: plan.sides, work: plan.work ?? 0 } : null;
+    const asked = plan ? askedOf(plan) : null;
     // Last time counts, unless Program was changed since: then Program does, and only the weight comes from last time.
     const again = old && (!asked || (here && JSON.stringify(here.asked) === JSON.stringify(asked)));
     const base = again ? old : asked ?? newPlan(exercise);
@@ -367,7 +430,8 @@ export async function loadSessions(data, exercises, settings) {
     }),
     // Another exercise for the sets still to do. It keeps the number of sets and the rest, and uses its own last numbers. Sets
     // already done stay logged under the first exercise.
-    swap(entry, exercise) {
+    // Back to what Program asks for ("plans"), it takes its place there again, so next time looks at this workout.
+    swap(entry, exercise, plans = []) {
       const { exercises: list } = live ?? pending;
       if (!list.includes(entry)) return undefined; // already swapped
       const own = entryFor(exercise);
@@ -379,6 +443,8 @@ export async function loadSessions(data, exercises, settings) {
       const first = entry.instead ?? entry.name;
       if (first !== own.name) own.instead = first;
       const part = ticked(entry);
+      const place = placeFor(plans, exercise, part.length ? list : list.filter((e) => e !== entry));
+      if (place) Object.assign(own, { plan: place.id, asked: askedOf(place) });
       if (part.length) Object.assign(entry, { planned: plannedOf(entry), sets: part, skipped: false }); // next time it asks for all of them again
       list.splice(list.indexOf(entry) + (part.length ? 1 : 0), part.length ? 0 : 1, own);
       return own;
@@ -386,15 +452,17 @@ export async function loadSessions(data, exercises, settings) {
     // Keeps what was ticked and calls the rest skipped. Gives the id, or nothing when no set was done: then nothing is kept.
     finish: (now) => inTurn(async () => {
       if (!live) return undefined;
-      const { id } = live;
+      const { paused, resumed = 0, ...rest } = live;
+      const { id } = rest;
+      const stopped = paused ?? now;
       const all = live.exercises.flatMap(ticked).map((s) => s.at);
       if (!all.length) {
         await write(undefined, id);
         live = undefined;
         return undefined;
       }
-      const touched = Math.max(...all);
-      const ready = await write({ ...live, end: Math.max(live.start + 1000, now - touched > LEFT_ALONE ? touched : now), rest: null, run: null,
+      const touched = Math.max(resumed, ...all);
+      const ready = await write({ ...rest, end: Math.max(live.start + 1000, stopped - touched > LEFT_ALONE ? touched : stopped), rest: null, run: null,
         exercises: live.exercises.map((e) => ({ ...e, skipped: !isDone(e), planned: { ...(e.planned ?? plannedOf(e)), here: e.sets.length }, sets: ticked(e) })) }, id, kept);
       done.push(ready);
       done.sort((a, b) => a.start - b.start);
@@ -415,9 +483,29 @@ export async function loadSessions(data, exercises, settings) {
       });
       return made;
     },
+    // An exercise for a workout of the past, all sets done, with the numbers of that time. Instead of "old" it keeps its sets and reps.
+    // The workout is a copy: nothing is saved before "record". "plans" is what Program asks for in that workout. "was" is what was there
+    // before any swap: going back to it gives everything back.
+    pastEntry(past, exercise, old, plans = []) {
+      if (old?.was?.exercise === exercise.id) return structuredClone(old.was);
+      const others = done.filter((s) => s.id !== past.id);
+      const earlier = others.filter((s) => s.start < past.start);
+      const plan = placeFor(plans, exercise, past.exercises.filter((e) => e !== old));
+      const own = entryFor(exercise, { plan, workout: past.workout, from: entriesOf(exercise.id, earlier).length ? earlier : others });
+      if (old) {
+        const same = own.count === old.count;
+        if (old.sets.length) own.sets = old.sets.map(({ amount }, i) => ({ ...(own.sets[i] ?? own.sets.at(-1)), ...(same ? { amount } : {}) }));
+        Object.assign(own, { rest: old.rest, different: old.different });
+        const first = old.instead ?? old.name;
+        if (first !== own.name) own.instead = first;
+        own.was = old.was ?? structuredClone(old);
+      }
+      for (const set of own.sets) set.at = past.start;
+      return { ...own, started: true, planned: { ...plannedOf(own), here: own.sets.length } };
+    },
     // Saves a workout that was corrected or added afterwards.
     record: (changed) => inTurn(async () => {
-      const ready = await write({ ...changed, exercises: changed.exercises.map((e) => {
+      const ready = await write({ ...changed, exercises: changed.exercises.map(({ was, ...e }) => {
         const { first = e.planned } = e.planned; // as it was before any correction, so a set too many can be taken back
         const goals = [...first.goals];
         for (const [i, s] of e.sets.entries()) goals[i] = s.goal ?? s.amount;

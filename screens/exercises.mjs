@@ -2,7 +2,8 @@
 // "place" says where these screens live: home (their address), back (the workout) and pick (where a chosen exercise leads)
 // or choose (what happens with it).
 import { CATEGORIES, kindOf, logsOf, LONGEST_NAME, search } from "../exercises.mjs";
-import { choice, figure, h, heading, markField, notSaved, switchButton } from "../ui.mjs";
+import { bestOf, lastWords } from "../sessions.mjs";
+import { chevron, choice, figure, h, heading, markField, notSaved, switchButton } from "../ui.mjs";
 
 export const WITH = { all: "All", bodyweight: "Bodyweight", weights: "Weights", machines: "Machines" };
 
@@ -129,3 +130,38 @@ export function newExercise({ exercises: list }, place) {
     logs, problem, button,
   ];
 }
+
+// The screens to find an exercise in, under "home".
+export function finding(app, home, back, [step, id], title, choose) {
+  const place = { home, back, title, choose };
+  if (!step) return exercises(app, place);
+  if (step === "new") return newExercise(app, place);
+  if (step === "c" && Object.hasOwn(CATEGORIES, id)) return category(app, place, id);
+  return home;
+}
+
+// Another exercise instead of this one: first those of its category. "last" gives how it went the last time, "when" when that was.
+export function swapList(app, entry, { back, here, about, choose, last, when }) {
+  const card = h("section", { class: "card", "aria-label": `${CATEGORIES[entry.category]} exercises` });
+  // Those you have done first, the latest on top.
+  const all = app.exercises.in(entry.category).filter((e) => e.id !== entry.exercise).map((e) => ({ e, at: when(e.id) ?? 0 })).sort((a, b) => b.at - a.at);
+  function show(how) {
+    const rows = all.filter(({ e }) => how === "all" || e.with === how).map(({ e }) => {
+      const old = last(e.id);
+      return h("button", { type: "button", class: "list-row", onclick: () => choose(e) },
+        h("span", {}, e.name, h("span", { class: "muted" }, `${kindOf(e)}${old ? `, last time ${lastWords(old, [bestOf(old.sets, old.count === "time")])}` : ""}`)), chevron());
+    });
+    card.classList.toggle("empty", !rows.length);
+    card.replaceChildren(...(rows.length ? rows : [h("h2", {}, "None here"), h("p", { class: "muted" }, "Pick All, or look in other categories.")]));
+  }
+  show("all");
+  return [heading(`Swap ${entry.name}`, "Cancel", back), h("p", { class: "muted" }, about), choice("Show", WITH, "all", show), card,
+    h("a", { class: "button", href: `${here}/add` }, "Other categories")];
+}
+
+// Resolves once the screen of that address is there.
+export const arrive = (app, address) => new Promise((resolve) => {
+  if (location.hash === address) resolve();
+  else addEventListener("hashchange", () => resolve(), { once: true });
+  app.go(address);
+});

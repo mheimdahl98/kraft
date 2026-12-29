@@ -144,3 +144,21 @@ export function settingSwitch(name, label, settings, then) {
   const el = switchButton(label, settings.get(name), save);
   return el;
 }
+
+// A large ring with less and more time in its lower corners, where the circle leaves room. "show" takes the seconds of one tap, or 0 to hide them.
+export function dialWith(ringEl, change) {
+  const buttons = [-1, 1].map((sign) => h("button", { type: "button", class: "button button-round unseen", "aria-label": sign < 0 ? "Less time" : "More time", onclick: () => change(sign) }));
+  return {
+    el: h("div", { class: "dial-with" }, ringEl, ...buttons),
+    buttons,
+    show(by, what = "Time") {
+      buttons.forEach((el, i) => {
+        el.classList.toggle("unseen", !by);
+        if (!by) return;
+        const text = `${i ? "+" : "−"}${by} s`;
+        if (el.textContent !== text) el.textContent = text;
+        el.setAttribute("aria-label", `${what}, ${by} s ${i ? "more" : "less"}`);
+      });
+    },
+  };
+}
