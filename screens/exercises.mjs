@@ -4,6 +4,7 @@
 import { CATEGORIES, kindOf, logsOf, LONGEST_NAME, search } from "../exercises.mjs";
 import { bestOf, lastWords } from "../sessions.mjs";
 import { chevron, choice, figure, h, heading, markField, notSaved, switchButton } from "../ui.mjs";
+import { scrollToTop } from "../upright.mjs";
 
 export const WITH = { all: "All", bodyweight: "Bodyweight", weights: "Weights", machines: "Machines" };
 
@@ -97,7 +98,7 @@ export function newExercise({ exercises: list }, place) {
     wanted.name = name.value.trim().replace(/\s+/g, " ");
     problem.textContent = missing();
     markField(name, problem.textContent && problem.textContent !== NO_CATEGORY);
-    if (problem.textContent) return scrollTo(0, document.body.scrollHeight); // the line pushed the button down
+    if (problem.textContent) return scrollToTop(document.body.scrollHeight); // the line pushed the button down
     button.disabled = true; // one tap, one exercise
     try {
       const exercise = await list.add(wanted);

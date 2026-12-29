@@ -20,6 +20,7 @@ import { join, partsOf, tidy } from "../supersets.mjs";
 import { ask, chevron, choice, dayText, figure, h, heading, linked, linkRow, notSaved, pictureOf, sheetOf, svg } from "../ui.mjs";
 import { arrive, clearSearch, finding, swapList } from "./exercises.mjs";
 import { settings } from "./settings.mjs";
+import { scrollToTop } from "../upright.mjs";
 
 const TAB = "#habit";
 const FIRST_KG = 75; // where the wheel starts before the first weigh-in
@@ -403,7 +404,7 @@ function form(app, day, [place, step, ...rest], yes, make, about = `Done on ${te
     problem.textContent = missing();
     if (problem.textContent) {
       const empty = [...document.querySelectorAll("main .set-row .field")].find((f) => f.textContent === "–" && !f.dataset.missed);
-      if (!empty) return scrollTo(0, document.body.scrollHeight);
+      if (!empty) return scrollToTop(document.body.scrollHeight);
       empty.scrollIntoView({ block: "center" });
       return empty.focus({ preventScroll: true });
     }

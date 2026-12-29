@@ -13,6 +13,7 @@ import { watch, workoutScreen } from "./screens/workout.mjs";
 import { loadSessions } from "./sessions.mjs";
 import { loadSettings } from "./settings.mjs";
 import { h } from "./ui.mjs";
+import { scrollToTop, stayUpright } from "./upright.mjs";
 
 // The part before the slash is the tab that lights up. Each finds its own way from there.
 const TABS = { workout: workoutScreen, timer: timerScreen, habit: habitScreen, program: programScreen };
@@ -36,7 +37,7 @@ function start(app) {
     tabs.hidden = Boolean(parts.running || parts.grown);
     app.came = location.hash || "#workout"; // where the next screen was opened from
     keepDrafts();
-    scrollTo(0, 0);
+    scrollToTop();
   }
   // So a screen reader says where you are.
   function toTitle() {
@@ -90,6 +91,7 @@ function cannotOpen(error) {
     h("button", { type: "button", class: "button button-main", onclick: () => location.reload() }, "Try again"));
 }
 
+stayUpright();
 await useNewVersion();
 try {
   const data = openData();

@@ -15,7 +15,7 @@ h2 { font-size: var(--size-body); font-weight: var(--weight-strong); }
 
 .screen {
   display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr);
-  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) calc(var(--tap) + var(--space-6) * 2 + env(safe-area-inset-bottom));
+  padding: calc(var(--space-4) + var(--safe-top)) var(--space-4) calc(var(--tap) + var(--space-6) * 2 + var(--safe-bottom));
 }
 .card { background: var(--surface); border-radius: var(--radius-card); padding: var(--space-4); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
@@ -45,7 +45,7 @@ h2 { font-size: var(--size-body); font-weight: var(--weight-strong); }
 /* Before the exercise is started: nothing to tick yet. */
 .set-row-plain { grid-template-columns: 1.5rem minmax(0, 1fr) minmax(0, 1fr); }
 .set-row-plain.set-row-one { grid-template-columns: 1.5rem minmax(0, 1fr); }
-.set-row { scroll-margin-bottom: calc(var(--tap) + var(--space-6) * 2 + env(safe-area-inset-bottom)); }
+.set-row { scroll-margin-bottom: calc(var(--tap) + var(--space-6) * 2 + var(--safe-bottom)); }
 .set-row + .set-row { margin-top: var(--space-2); }
 .set-head { margin-top: var(--space-3); text-align: center; }
 .set-row > :first-child { text-align: center; font-variant-numeric: tabular-nums; }
@@ -106,7 +106,7 @@ h2 { font-size: var(--size-body); font-weight: var(--weight-strong); }
 
 .tabs {
   position: fixed; inset: auto 0 0; z-index: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bg); border-top: 1px solid var(--line); padding-bottom: var(--safe-bottom);
 }
 .tabs a { display: grid; justify-items: center; gap: var(--space-1); min-height: var(--tap); padding: var(--space-2); color: var(--text-muted); font-size: var(--size-small); text-decoration: none; }
 .tabs a[aria-current="page"] { color: var(--select); }
@@ -126,7 +126,7 @@ a.button { display: grid; grid-template-columns: minmax(0, auto); place-content:
 .big { font-size: var(--size-title); font-weight: var(--weight-strong); line-height: 1.2; font-variant-numeric: tabular-nums; }
 .good { color: var(--good); }
 
-.running { overflow-x: clip; min-height: 100dvh; align-content: space-between; justify-items: center; text-align: center; padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom)); }
+.running { overflow-x: clip; min-height: var(--page-height); align-content: space-between; justify-items: center; text-align: center; padding-bottom: calc(var(--space-6) + var(--safe-bottom)); }
 .running-actions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 
 /* Red at the start, bright yellow halfway (--early), green at the end (--late). */
@@ -193,19 +193,32 @@ a.button { display: grid; grid-template-columns: minmax(0, auto); place-content:
 .superset > .superset-top { padding-block: 0; }
 .superset-top.muted { font-size: var(--size-small); color: var(--text-muted); }
 /* An exercise you are holding: above the rest, a little bigger and off its place. */
-.held { z-index: 1; margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); background: color-mix(in srgb, var(--control-line) 45%, var(--raised)); border-radius: var(--radius-control); transform: scale(1.03); touch-action: none; }
+.held { z-index: 1; margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); background: color-mix(in srgb, var(--control-line) 45%, var(--raised)); border-radius: var(--radius-control); scale: 1.03; transition: scale 0.15s ease-out; touch-action: none; }
 .held-gap { margin-block: var(--space-3); }
 .held-onto { margin-top: -2.75rem; margin-bottom: var(--space-3); }
 /* Below or above: room to move it there. Lit up: letting go links the two. */
-.gap-above { margin-top: calc(var(--held, 3rem) + var(--space-2)); } /* --held: how high the held one is */
-.gap-below { margin-bottom: calc(var(--held, 3rem) + var(--space-2)); }
+.gap-above { margin-top: var(--held, 3rem); } /* --held: how high the held one is */
+.gap-below { margin-bottom: var(--held, 3rem); }
+/* The room for it slides open and closed. */
+.gliding :is(.linkable, .list-row, .superset, .card) { transition: margin-top 0.18s ease-out, margin-bottom 0.18s ease-out, padding-bottom 0.18s ease-out; }
+.gliding .onto { transition: margin-top 0.18s ease-out, margin-bottom 0.18s ease-out, padding-bottom 0.18s ease-out, background-color 0.18s ease-out; }
+.gliding .join { transition: bottom 0.18s ease-out; }
+.gliding .held { transition: margin-bottom 0.18s ease-out; }
+/* Let go: it stays above the others until it is in its place, and a new card comes in softly. */
+.landing { position: relative; z-index: 1; animation: landing 0.18s ease-out; }
+.linkable.landing { border-radius: var(--radius-control); }
+.arriving { animation: arriving 0.3s ease-out; }
+@keyframes landing { from { background: color-mix(in srgb, var(--control-line) 45%, var(--raised)); } }
+@keyframes arriving { from { background: var(--bg); } }
+@media (prefers-reduced-motion: reduce) { .held, .gliding * { transition: none !important; } }
 .onto { margin-inline: calc(-1 * var(--space-2)); padding: 0 var(--space-2) var(--held, 3rem); background: color-mix(in srgb, var(--select) 40%, var(--surface)); border-radius: var(--radius-control); }
 .onto .join { bottom: var(--held, 3rem); color: var(--text); }
 .onto .muted { color: var(--text); }
 .linkable { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .linkable + :is(.held, .onto), :is(.held, .onto) + :is(.linkable, .list-row) { border-top-color: transparent; }
 .folded { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.held .join { right: 2.75rem; }
+.linkable.held .join { right: 2.75rem; }
+.superset.held { scale: none; padding-inline: var(--space-6); }
 .held .muted { color: var(--text); }
 /* Beside Change, when correcting or adding a workout. */
 .join-inline { position: static; flex: none; height: var(--tap); margin-block: calc(-1 * var(--space-2)); }
@@ -278,8 +291,8 @@ h2 + .number-row { margin-top: var(--space-2); }
 .sheet[open] { display: flex; flex-direction: column; justify-content: flex-end; }
 /* The sheet always fills the screen and only the panel in it is seen: a real iPhone made the sheet itself too tall and stretched its buttons. */
 .sheet-panel {
-  display: grid; gap: var(--space-4); align-content: start; max-height: calc(100% - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain; background: var(--surface);
-  padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom)); border-radius: var(--radius-card) var(--radius-card) 0 0;
+  display: grid; gap: var(--space-4); align-content: start; max-height: calc(100% - var(--safe-top)); overflow-y: auto; overscroll-behavior: contain; background: var(--surface);
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--safe-bottom)); border-radius: var(--radius-card) var(--radius-card) 0 0;
 }
 .sheet:focus-visible { outline: none; }
 .sheet::backdrop { background: var(--bg); opacity: 0.7; }
@@ -361,7 +374,7 @@ h2 + .calendar { margin-top: var(--space-2); }
 .ring-idle .ring-time { color: var(--text-muted); }
 button.link { padding: 0; font: inherit; background: transparent; border: 0; cursor: pointer; }
 /* Being moved: held under the finger. */
-.list-lifted { position: relative; width: auto; margin-inline: calc(var(--space-3) * -1); padding-inline: var(--space-3); background: var(--raised); border-radius: var(--radius-control); }
+.list-lifted { position: relative; z-index: 1; touch-action: none; width: auto; margin-inline: calc(var(--space-3) * -1); padding-inline: var(--space-3); background: var(--raised); border-radius: var(--radius-control); }
 .list-row.list-lifted, .list-lifted + .list-row { border-top-color: transparent; }
 /* Holding a row must not select its text or open the phone's own link menu. */
 .movable > [data-id] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -392,7 +405,7 @@ h1:focus { outline: none; } /* focused by the app, not by the keyboard */
 /* As high as the card with the last set, so the ring stays in its place when the rest begins. */
 .run-middle { display: grid; align-content: center; gap: var(--space-1); width: 100%; min-height: 9.25rem; }
 .running:has(.run-middle) { gap: var(--space-3); }
-.running:has(.run-middle) .ring-large { width: min(100%, 20rem, 48dvh - 1.5rem); } /* room for a long name */
+.running:has(.run-middle) .ring-large { width: min(100%, 20rem, 0.48 * var(--page-height) - 1.5rem); } /* room for a long name */
 .running .card { width: 100%; text-align: left; }
 .running .card .field { text-align: center; }
 
@@ -402,13 +415,13 @@ h1:focus { outline: none; } /* focused by the app, not by the keyboard */
 .run-full { position: relative; }
 .run-over { position: fixed; inset: 0; z-index: 3; overflow: hidden; }
 .run-full > :first-child { padding-inline: calc(var(--tap) + var(--space-2)); } /* room for Stop, always, so nothing moves on a pause */
-.run-full > .link { position: absolute; top: calc(var(--space-4) + env(safe-area-inset-top)); right: var(--space-4); }
+.run-full > .link { position: absolute; top: calc(var(--space-4) + var(--safe-top)); right: var(--space-4); }
 .run-full:has(.long-name) .ring-long .ring-time { font-size: calc(var(--size-timer-full) * 0.8); }
-.run-full:has(.long-name) .ring-large { width: min(100%, 20rem, 48dvh - 4rem); } /* three lines of name */
+.run-full:has(.long-name) .ring-large { width: min(100%, 20rem, 0.48 * var(--page-height) - 4rem); } /* three lines of name */
 /* Three or more that were just done: a smaller ring, and from about three rows only they scroll, so Pause stays in sight. */
-.run-full:has(.run-many) .ring-large { width: min(100%, 20rem, 48dvh - 8rem); }
+.run-full:has(.run-many) .ring-large { width: min(100%, 20rem, 0.48 * var(--page-height) - 8rem); }
 .run-full:has(.run-many) .ring-long .ring-time { font-size: calc(var(--size-timer-full) * 0.55); }
-.run-many { max-height: calc(48dvh - 7rem); overflow-y: auto; overscroll-behavior: contain; }
+.run-many { max-height: calc(0.48 * var(--page-height) - 7rem); overflow-y: auto; overscroll-behavior: contain; }
 .run-controls { position: relative; }
 .run-controls .button { min-height: 3.25rem; } /* as high as Start, so it never jumps */
 .run-start { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--radius-pill); background: linear-gradient(100deg, var(--action-1), var(--action-2)); color: var(--on-color); font-weight: var(--weight-strong); pointer-events: none; }
@@ -418,3 +431,12 @@ h1:focus { outline: none; } /* focused by the app, not by the keyboard */
 .swipes .button, .swipes .field, .swipes .link, .run-full .button, .run-full .field, .run-full .link { touch-action: none; }
 .run-many, .run-full .run-many .field { touch-action: pan-y; }
 .ring-tap { font: inherit; font-variation-settings: inherit; position: absolute; inset: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; } /* the whole ring as a button */
+
+/* The phone is sideways: the page is turned back, so it stays upright on the phone. See upright.mjs. */
+html[data-turned] { --page-height: 100dvw; position: fixed; top: 0; left: 0; overflow: hidden; }
+html[data-turned] body { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+html[data-turned], html[data-turned] .sheet { width: 100dvh; height: 100dvw; transform-origin: 0 0; }
+html[data-turned] .sheet { inset: 0 auto auto 0; }
+html[data-turned="left"], html[data-turned="left"] .sheet { --safe-top: env(safe-area-inset-left); --safe-bottom: min(env(safe-area-inset-right), 2.125rem); transform: translateY(100dvh) rotate(-90deg); }
+html[data-turned="right"], html[data-turned="right"] .sheet { --safe-top: env(safe-area-inset-right); --safe-bottom: min(env(safe-area-inset-left), 2.125rem); transform: translateX(100dvw) rotate(90deg); }
+html[data-turned] .swipe-tip { visibility: hidden; } /* swiping waits until it is upright */

@@ -57,4 +57,9 @@
   --radius-pill: 10rem;
   --tap: 2.75rem;
   --dot: 1.25rem;
+
+  /* The screen: its height, and what the clock and the home bar cover. */
+  --page-height: 100dvh;
+  --safe-top: env(safe-area-inset-top);
+  --safe-bottom: env(safe-area-inset-bottom);
 }

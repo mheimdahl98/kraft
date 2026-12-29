@@ -1,37 +1,58 @@
 // Hold a row to move it. On a keyboard: Alt with the arrow up or down.
 import { h } from "./ui.mjs";
 
-const HOLD = 350; // ms
+export const HOLD = 300; // ms
+export const STILL = 10; // px: moving more than this before it is lifted is scrolling, not holding
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Lets something slide to its place from "by" px away.
+export function slide(el, by, landed = false) { // "landed" is what you let go of: it stays on top until it is there
+  if (calm() || (Math.abs(by) < 1 && !landed)) return;
+  if (landed) el.classList.add("landing");
+  el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 180, easing: "ease-out" }).finished.then(() => el.classList.remove("landing"), () => {});
+}
+// Scrolls while something is held near the top or bottom edge, faster the nearer it is.
+export function scrollNear(y) {
+  const [above, below] = [90 - y, y - (innerHeight - 130)];
+  if (above > 0) scrollBy(0, -Math.min(12, 2 + above / 7));
+  else if (below > 0) scrollBy(0, Math.min(12, 2 + below / 7));
+}
 
 // "moved" gets the ids (data-id) in their new order, and the id of the row that moved. Rows without an id stay where they are.
 export function movable(card, moved) {
   const rows = () => [...card.querySelectorAll(":scope > [data-id]")];
   const tell = (el) => moved(rows().map((r) => r.dataset.id), el.dataset.id);
-  let row, timer, from, lifted, before, y;
+  let row, timer, from, lifted, before, y, grab; // before: the rows, and what comes after them
   let moving = -Infinity; // when the last row was let go
 
-  // The held row stays in the page; its neighbors step over it.
+  // The held row stays in the page, under your finger; its neighbors slide over it.
   function step() {
-    for (let next = row.nextElementSibling; next?.dataset.id && y > middle(next); next = row.nextElementSibling) row.before(next);
-    for (let last = row.previousElementSibling; last?.dataset.id && y < middle(last); last = row.previousElementSibling) row.after(last);
+    for (let next = row.nextElementSibling; next?.dataset.id && y > middle(next); next = row.nextElementSibling) { row.before(next); slide(next, row.offsetHeight); }
+    for (let last = row.previousElementSibling; last?.dataset.id && y < middle(last); last = row.previousElementSibling) { row.after(last); slide(last, -row.offsetHeight); }
+    row.style.transform = `translateY(${y - grab - top(row)}px)`;
   }
   // Keeps going while the row is held, so the page also scrolls when the finger rests near the edge.
   function follow() {
     if (!lifted || !card.isConnected) return; // let go, or the screen changed
     step();
-    if (y < 90) scrollBy(0, -6);
-    else if (y > innerHeight - 130) scrollBy(0, 6);
+    if (Math.abs(y - from.clientY) > STILL) from.moved = true; // one near the edge doesn't run off when you lift it
+    if (from.moved) scrollNear(y);
     requestAnimationFrame(follow);
   }
-  const middle = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+  // Where it belongs, also while it slides.
+  const top = (el) => card.getBoundingClientRect().top + el.offsetTop - (el.offsetParent === card ? 0 : card.offsetTop);
+  const middle = (el) => top(el) + el.offsetHeight / 2;
   const order = () => rows().map((r) => r.dataset.id).join();
 
-  function drop() {
+  function drop(cancelled) {
     clearTimeout(timer);
     if (lifted) {
-      step();
+      if (cancelled) for (const el of before.rows) card.insertBefore(el, before.after); // as it was
+      else step();
+      const by = y - grab - top(row);
+      row.style.transform = "";
       row.classList.remove("list-lifted");
-      if (order() !== before) tell(row);
+      slide(row, by, true);
+      if (order() !== before.order) tell(row);
       lifted = false;
       moving = performance.now();
     }
@@ -47,7 +68,8 @@ export function movable(card, moved) {
     y = e.clientY;
     timer = setTimeout(() => {
       lifted = true;
-      before = order();
+      before = { order: order(), rows: rows(), after: rows().at(-1).nextSibling };
+      grab = from.clientY - top(row);
       row.classList.add("list-lifted");
       card.setPointerCapture(e.pointerId);
       follow();
@@ -56,9 +78,9 @@ export function movable(card, moved) {
   card.addEventListener("pointermove", (e) => {
     if (!row || e.pointerId !== from.pointerId) return;
     if (lifted) y = e.clientY;
-    else if (Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 8) drop(); // scrolling, not holding
+    else if (Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > STILL) drop(); // scrolling, not holding
   });
-  for (const end of ["pointerup", "pointercancel"]) card.addEventListener(end, (e) => { if (row && e.pointerId === from.pointerId) drop(); });
+  for (const end of ["pointerup", "pointercancel"]) card.addEventListener(end, (e) => { if (row && e.pointerId === from.pointerId) drop(end === "pointercancel"); });
   card.addEventListener("touchmove", (e) => { if (lifted) e.preventDefault(); }, { passive: false }); // the page stays still
   card.addEventListener("contextmenu", (e) => { if (row) e.preventDefault(); });
   // Letting go must not open the row. Safari can send that click a little later.

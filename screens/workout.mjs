@@ -19,6 +19,7 @@ import { asPlan, addToRun, bestOf, canAdd, changeRest, correctSet, doneWords, en
   runAt, setDifferent, setNumbers, setSetCount, sharing, startRest, startNext, startRun, stopRun, ticked, tickSet, trainedFor, workOf } from "../sessions.mjs";
 import { join, partsOf, share, tidy } from "../supersets.mjs";
 import { allowSound, beep, keepAwake, whileShown } from "../signals.mjs";
+import { across, scrollToTop, sideways } from "../upright.mjs";
 import { ask, chevron, choice, dayText, dialWith, figure, h, heading, linked, notSaved, pictureOf, ring, settle, sheetOf, switchButton } from "../ui.mjs";
 import { arrive, clearSearch, finding, swapList } from "./exercises.mjs";
 
@@ -227,7 +228,7 @@ function tab(app) {
     text.selectNodeContents(name);
     const icon = tile.querySelector(".figure");
     const wraps = name.offsetHeight > parseFloat(getComputedStyle(name).fontSize) * 1.6;
-    tile.classList.toggle("tile-long", wraps || Boolean(icon) && text.getBoundingClientRect().right > icon.getBoundingClientRect().left);
+    tile.classList.toggle("tile-long", wraps || Boolean(icon) && across(text).right > across(icon).left);
   }).observe(name);
   return [
     h("h1", {}, "Workout"),
@@ -849,6 +850,7 @@ function exercise(app, entry, back, grown = false, whole = false) {
 
   function draw() {
     drawRing?.();
+    if (turned !== sideways() && size === 0) markSwipes();
     if (late && !body.querySelector(".list-lifted")) show();
     if (kind === "part") { // it can be its turn meanwhile
       const state = `${ticked(entry).length} of ${entry.sets.length}`;
@@ -900,7 +902,7 @@ function exercise(app, entry, back, grown = false, whole = false) {
   let frame;
   let red; // the color of Start, which fades away on the way down
   let startTop; // where Start was: the line about swiping moves the button a little
-  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calm = () => sideways() || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const tabs = document.querySelector(".tabs");
 
   function fromStart() {
@@ -931,7 +933,7 @@ function exercise(app, entry, back, grown = false, whole = false) {
       }
       app.grown(size === 1);
       history.replaceState(null, "", size ? `${base}/run` : base);
-      if (size) scrollTo(0, 0);
+      if (size) scrollToTop();
       else markSwipes();
       return;
     }
@@ -1001,8 +1003,10 @@ function exercise(app, entry, back, grown = false, whole = false) {
   }
 
   // Where a swipe starts. When the page has to scroll, only the ring and the button take it, and the rest scrolls.
+  let turned = false;
   function markSwipes() {
-    const on = isRunning();
+    turned = sideways();
+    const on = isRunning() && !turned;
     const fits = document.documentElement.scrollHeight <= innerHeight;
     for (const el of [title, body]) el.classList.toggle("swipes", on && fits);
     for (const el of [ringPart, low]) el?.classList.toggle("swipes", on);

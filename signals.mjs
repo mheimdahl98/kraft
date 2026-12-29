@@ -4,8 +4,8 @@ let stale = false; // after leaving Kraft, the phone may keep the old sound "run
 // The phone only allows sound after a tap, so every tap makes sure it is ready.
 export function allowSound() {
   if (!window.AudioContext) return;
-  // Without this, an iPhone on silent mutes every beep. It also means that music in another app may pause.
-  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* an older iPhone */ }
+  // "ambient" plays over music from another app. The other kinds pause it. The price: an iPhone on silent mutes the beeps.
+  try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch { /* an older iPhone */ }
   if (stale) audio?.close?.().catch(() => {});
   if (stale || !audio) audio = new AudioContext();
   stale = false;

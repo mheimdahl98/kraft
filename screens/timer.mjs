@@ -292,7 +292,7 @@ function running(app, run) {
     dial.show({ left: words.part, done: words.place.limit === Infinity && kind === "work" ? 1 : undefined, above: words.above, time: words.time, below: paused ? "Paused" : words.below });
     around.show(canAdd(words.place) ? stepOf(words.place) : 0, kind === "rest" ? "Rest" : "Time");
     write(sub, words.sub);
-    write(line, kind !== "ready" ? words.line : app.settings.get("sounds") ? "Keep the phone unlocked to hear the beeps." : "Timer sounds are off in Settings.");
+    write(line, kind !== "ready" ? words.line : app.settings.get("sounds") ? "No beeps when locked or on silent." : "Timer sounds are off in Settings.");
     line.classList.toggle("unseen", !line.textContent);
     rounds.classList.toggle("unseen", words.rounds === undefined);
     if (stretch !== words.place.from) spoken.textContent = kind === "rest" ? "Rest" : words.above;
